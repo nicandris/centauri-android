@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import android.graphics.Bitmap
+import androidx.core.os.BundleCompat
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,7 +61,7 @@ class MonitorServiceTest {
         // Stop needs the phone unlocked, and only opens the app's confirmation; a tap opens the Status tab.
         assertTrue(ongoing.button("Stop").isAuthenticationRequired)
         assertEquals(Destination.STOP, destinationOf(shadowOf(ongoing.button("Stop").actionIntent).savedIntent))
-        assertTrue(shadowOf(ongoing.button("Stop").actionIntent).isActivityIntent)
+        assertTrue(ongoing.button("Stop").actionIntent.isActivity)
         assertFalse(ongoing.button("Pause").isAuthenticationRequired)
         assertEquals(Destination.STATUS, destinationOf(shadowOf(ongoing.contentIntent).savedIntent))
         // Android 16+: a Live Update with the time left as its chip.
@@ -187,11 +188,11 @@ class MonitorServiceTest {
         val layer = nm.getNotification(4)
         assertEquals("First layer done", layer.title())
         assertEquals("Check that benchy is sticking to the plate", layer.text())
-        assertNotNull(layer.extras.get(Notification.EXTRA_PICTURE)) // the demo's camera frame
+        assertNotNull(BundleCompat.getParcelable(layer.extras, Notification.EXTRA_PICTURE, Bitmap::class.java)) // the demo's camera frame
         assertEquals(listOf("Looks good", "Stop", "Camera"), layer.buttons())
         assertTrue(layer.button("Stop").isAuthenticationRequired)
         assertEquals(Destination.STOP, destinationOf(shadowOf(layer.button("Stop").actionIntent).savedIntent))
-        assertTrue(shadowOf(layer.button("Stop").actionIntent).isActivityIntent)
+        assertTrue(layer.button("Stop").actionIntent.isActivity)
 
         status.value = job(layer = 200, elapsed = 3000)
         looper.idle()

@@ -57,7 +57,7 @@ internal fun openToken(ctx: Context): String {
     val token = UUID.randomUUID().toString()
     prefs.edit { putString(KEY_OPEN_TOKEN, token) }
     // A "Print again" shortcut made before the token existed would be refused: make it again, with the token.
-    runCatching {
+    val _ = runCatching {
         ShortcutManagerCompat.getDynamicShortcuts(ctx).firstOrNull { it.id == PRINT_AGAIN_ID }?.intent?.getStringExtra(EXTRA_FILE)
             ?.let { setPrintAgainShortcut(ctx, it) }
     }

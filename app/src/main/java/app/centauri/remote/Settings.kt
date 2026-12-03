@@ -60,6 +60,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,6 +68,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -643,15 +645,17 @@ private fun FanSlider(label: Int, value: Int, onChange: (Int) -> Unit, onDone: (
             TextButton(onClick = { onSet(100) }, Modifier.semantics { contentDescription = maxLabel }) { Text(stringResource(R.string.fan_max)) }
         }
         // 10 % steps, one tick each: the firmware rounds anyway, and a stepped slider is easier to hit.
+        val slider = remember { SliderState(value.toFloat(), 9, 0f..100f) }
+        slider.value = value.toFloat()
         Slider(
-            value.toFloat(),
+            slider,
             { v ->
                 val pct = v.roundToInt()
                 if (pct != value) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 onChange(pct)
             },
             Modifier.semantics { contentDescription = name },
-            valueRange = 0f..100f, steps = 9, onValueChangeFinished = onDone,
+            onValueChangeFinished = onDone,
         )
     }
 }
@@ -704,7 +708,7 @@ private fun TempDialog(d: SettingsDialog.Temperature, onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(
-                enabled = value != null, onClick = { value?.let(d.set); onDismiss() },
+                enabled = value != null, onClick = { if (value != null) { val _ = d.set(value) }; onDismiss() },
                 colors = if (d.printing && value == 0) ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 else ButtonDefaults.textButtonColors(),
             ) { Text(stringResource(R.string.set)) }
@@ -766,7 +770,7 @@ private fun HomeDialog(home: (String) -> Unit, onDismiss: () -> Unit) {
  */
 @Composable
 private fun JogDialog(jog: (String, Double) -> Unit, home: (String) -> Unit, idle: Boolean, onDismiss: () -> Unit) {
-    var step by remember { mutableStateOf(JOG_STEPS[1]) }
+    var step by remember { mutableDoubleStateOf(JOG_STEPS[1]) }
     var confirmHome by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,

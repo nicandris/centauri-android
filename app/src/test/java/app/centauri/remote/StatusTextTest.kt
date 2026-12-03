@@ -1,6 +1,12 @@
 package app.centauri.remote
 
+import android.content.ContentProvider
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.res.Resources
+import android.database.Cursor
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.graphics.Bitmap
 import android.provider.AlarmClock
 import android.provider.CalendarContract
@@ -13,9 +19,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import java.io.File
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -185,22 +193,46 @@ class StatusTextTest {
 
     @Test
     fun aSavedFrameGoesToPicturesAndAFailedOneLeavesNothing() = runBlocking {
+        val media = Robolectric.setupContentProvider(FakeMedia::class.java, MediaStore.AUTHORITY)
         val frame = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
         assertTrue(saveFrame(app, frame, "centauri-1"))
-        val cr = shadowOf(app.contentResolver)
-        val insert = cr.insertStatements.single()
-        assertEquals(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, insert.uri)
-        assertEquals("centauri-1.jpg", insert.contentValues.getAsString(MediaStore.Images.Media.DISPLAY_NAME))
-        assertEquals("Pictures/Centauri", insert.contentValues.getAsString(MediaStore.Images.Media.RELATIVE_PATH))
+        val (uri, insert) = media.inserts.single()
+        assertEquals(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, uri)
+        assertEquals("centauri-1.jpg", insert.getAsString(MediaStore.Images.Media.DISPLAY_NAME))
+        assertEquals("Pictures/Centauri", insert.getAsString(MediaStore.Images.Media.RELATIVE_PATH))
+        assertTrue(media.file!!.length() > 0)
         // Shown in the gallery only once written.
-        assertEquals(0, cr.updateStatements.single().contentValues.getAsInteger(MediaStore.Images.Media.IS_PENDING))
-        assertTrue(cr.deleteStatements.isEmpty())
+        assertEquals(0, media.updates.single().getAsInteger(MediaStore.Images.Media.IS_PENDING))
+        assertEquals(0, media.deletes)
 
         // A storage error while writing: writing to whichever row the next insert gets fails.
         val full = object : java.io.OutputStream() { override fun write(b: Int) = throw java.io.IOException("full") }
-        (2..20).forEach { cr.registerOutputStream(android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, it.toLong()), full) }
+        shadowOf(app.contentResolver).registerOutputStream(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, 2), full)
         assertFalse(saveFrame(app, frame, "centauri-2"))
-        assertEquals(1, cr.deleteStatements.size)
-        assertEquals(1, cr.updateStatements.size)
+        assertEquals(1, media.deletes)
+        assertEquals(1, media.updates.size)
     }
+}
+
+/** MediaStore as far as [saveFrame] uses it: rows it was given, and the bytes written to them. */
+class FakeMedia : ContentProvider() {
+    val inserts = mutableListOf<Pair<Uri, ContentValues>>()
+    val updates = mutableListOf<ContentValues>()
+    var deletes = 0
+    var file: File? = null
+
+    override fun onCreate() = true
+    override fun insert(uri: Uri, values: ContentValues?): Uri {
+        inserts += uri to ContentValues(values)
+        return ContentUris.withAppendedId(uri, inserts.size.toLong())
+    }
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?): Int {
+        updates += ContentValues(values)
+        return 1
+    }
+    override fun delete(uri: Uri, selection: String?, args: Array<out String>?): Int = 1.also { deletes++ }
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+        ParcelFileDescriptor.open(File.createTempFile("frame", ".jpg").also { it.deleteOnExit(); file = it }, ParcelFileDescriptor.MODE_WRITE_ONLY)
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor? = null
+    override fun getType(uri: Uri): String? = null
 }

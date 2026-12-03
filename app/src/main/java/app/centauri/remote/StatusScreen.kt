@@ -405,6 +405,7 @@ private fun finishText(ctx: Context, leftS: Int) =
  * this. Pausing stops reading frames at once; the printer's video is released a moment later.
  */
 @Composable
+@Suppress("ModifierParameter") // [picture] is for the frame only, not the note over it
 private fun BoxScope.CameraFrame(
     http: OkHttpClient, url: String?, paused: Boolean, connected: Boolean, problem: Int?, picture: Modifier, onFrame: (Bitmap) -> Unit,
 ) {
