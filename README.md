@@ -27,6 +27,7 @@ Screenshots are from the built-in demo mode, so you can try the app without a pr
 - **Widgets**, a chamber light tile, launcher shortcuts, an alarm for when a print ends
 - **Printer details**: rename, firmware, free space, network, printer clock
 - **Demo mode**: try it without a printer
+- **Update banner**: when the app opens it asks GitHub once for a newer release (Settings can turn that off)
 - Phones, tablets and foldables; light and dark; English, Dutch and Greek
 - **Labs**, off by default until tried on a real printer: skip preheating and stop filament feed,
   USB drive in Files, timelapses in History, **Canvas spool tags** (write NTAG213/215/216 filament
@@ -47,6 +48,10 @@ reach the printer.
 
 Download the APK from [Releases](../../releases) and open it on your phone. The app isn't on
 F-Droid or IzzyOnDroid yet; the store texts for those are ready in `fastlane/metadata/android/`.
+
+When it opens, the app asks GitHub once whether a newer release is out and shows a banner if so;
+Settings → **Check for updates at start** turns that off. Apart from that and the links you tap,
+nothing leaves your network.
 
 ## Build
 

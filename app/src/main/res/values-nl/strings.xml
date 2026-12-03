@@ -459,7 +459,7 @@
     <string name="about_whats_new">Wat is er nieuw</string>
     <string name="about_whats_new_body">Releasenotes op GitHub</string>
     <string name="about_privacy">Privacy</string>
-    <string name="about_privacy_body">Er verlaten geen gegevens je netwerk: de app praat alleen met je printer en verzamelt niets. De uitzonderingen zijn dingen waar je zelf op tikt: Controleren op updates vraagt GitHub naar de nieuwste versie, en de GitHub-links hier en in Labs openen in je browser, waar Een probleem melden en Laat het ons weten de firmware- en appversie invullen.</string>
+    <string name="about_privacy_body">Er verlaten geen gegevens je netwerk: de app praat alleen met je printer en verzamelt niets. De uitzonderingen: bij het openen vraagt de app GitHub naar de nieuwste versie (uit te zetten in Instellingen), Controleren op updates doet hetzelfde als je erop tikt, en de GitHub-links hier en in Labs openen in je browser, waar Een probleem melden en Laat het ons weten de firmware- en appversie invullen.</string>
     <string name="dynamic_color_title">Kleuren van je achtergrond</string>
     <string name="dynamic_color_body">Material You in plaats van de GitHub-kleuren</string>
     <string name="language_title">Taal</string>
@@ -483,4 +483,7 @@
     <string name="update_available">Versie %1$s is beschikbaar</string>
     <string name="update_failed">Controleren op updates mislukt</string>
     <string name="update_open">Openen</string>
+    <string name="update_auto_title">Bij het openen op updates controleren</string>
+    <string name="update_auto_body">Vraagt GitHub één keer bij het openen van de app naar de nieuwste versie en toont een balk als er een nieuwere is</string>
+    <string name="update_dismiss">Sluiten</string>
 </resources>

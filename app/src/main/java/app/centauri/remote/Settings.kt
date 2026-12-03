@@ -193,6 +193,11 @@ fun SettingsScreen(
                 onChange = Hub::setDynamicColor,
             )
             LanguageRow()
+            val updateCheck by Hub.updateCheck.collectAsStateWithLifecycle()
+            SwitchRow(
+                stringResource(R.string.update_auto_title), stringResource(R.string.update_auto_body), updateCheck,
+                onChange = Hub::setUpdateCheck,
+            )
             val labs by Hub.labs.collectAsStateWithLifecycle()
             if (Lab.SPOOL_TAG in labs) ListItem(
                 headlineContent = { Text(stringResource(R.string.spool_tag_write)) },

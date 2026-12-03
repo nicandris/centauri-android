@@ -478,7 +478,7 @@
     <string name="about_whats_new">What\'s new</string>
     <string name="about_whats_new_body">Release notes on GitHub</string>
     <string name="about_privacy">Privacy</string>
-    <string name="about_privacy_body">Nothing leaves your network: the app talks only to your printer and collects nothing. The exceptions are ones you tap: Check for updates asks GitHub for the latest version, and the GitHub links here and in Labs open in your browser, where Report a problem and Tell us fill in the firmware and app version.</string>
+    <string name="about_privacy_body">Nothing leaves your network: the app talks only to your printer and collects nothing. The exceptions: when the app opens it asks GitHub for the latest version (turn that off in Settings), Check for updates does the same when tapped, and the GitHub links here and in Labs open in your browser, where Report a problem and Tell us fill in the firmware and app version.</string>
     <string name="dynamic_color_title">Colors from your wallpaper</string>
     <string name="dynamic_color_body">Material You instead of the GitHub colors</string>
     <string name="language_title">Language</string>
@@ -507,4 +507,7 @@
     <string name="update_available">Version %1$s is available</string>
     <string name="update_failed">Couldn\'t check for updates</string>
     <string name="update_open">Open</string>
+    <string name="update_auto_title">Check for updates at start</string>
+    <string name="update_auto_body">Asks GitHub for the latest version once when the app opens, and shows a banner when there is a newer one</string>
+    <string name="update_dismiss">Dismiss</string>
 </resources>

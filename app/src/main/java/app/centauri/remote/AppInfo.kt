@@ -34,7 +34,7 @@ sealed interface UpdateCheck {
 }
 
 /**
- * Asks GitHub for the latest release, only when the user taps "Check for updates". [http] is [Hub.http]: this
+ * Asks GitHub for the latest release: at start (unless switched off) and from "Check for updates". [http] is [Hub.http]: this
  * call goes to the internet, so it gets the default socket factory (the LAN one may pick a Wi-Fi without
  * internet), follows redirects and gives up quickly.
  */

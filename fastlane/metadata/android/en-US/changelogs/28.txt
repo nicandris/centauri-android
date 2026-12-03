@@ -1,0 +1,1 @@
+- A banner at the top when a newer version is out: the app asks GitHub once when it opens (Settings → Check for updates at start turns it off)
