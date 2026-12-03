@@ -65,11 +65,19 @@ class MonitorServiceTest {
         assertNull(ongoing(app, demo, demo.status.value, true).shortCriticalText)
         Hub.setTimeChip(true)
 
+        // A pause that ends within 15 s gets no alert.
         demo.pause()
-        looper.idleFor(Duration.ofSeconds(2))
+        looper.idleFor(Duration.ofSeconds(5))
+        assertNull(nm.getNotification(2))
+        demo.resume()
+        looper.idleFor(Duration.ofSeconds(20))
+        assertNull(nm.getNotification(2))
+        demo.pause()
+        looper.idleFor(Duration.ofSeconds(18))
         assertEquals("Print paused", nm.getNotification(2).title())
-        // Out of filament: Resume right on the alert, which goes once the print runs again.
-        assertEquals(listOf("Resume"), nm.getNotification(2).buttons())
+        // Out of filament: Resume right on the alert, which goes once the print runs again; Camera opens the camera.
+        assertEquals(listOf("Resume", "Camera"), nm.getNotification(2).buttons())
+        assertEquals(Destination.CAMERA, destinationOf(shadowOf(nm.getNotification(2).button("Camera").actionIntent).savedIntent))
         demo.resume()
         looper.idleFor(Duration.ofSeconds(2))
         assertNull(nm.getNotification(2))
@@ -157,7 +165,7 @@ class MonitorServiceTest {
         assertEquals("First layer done", layer.title())
         assertEquals("Check that benchy is sticking to the plate", layer.text())
         assertNotNull(layer.extras.get(Notification.EXTRA_PICTURE)) // the demo's camera frame
-        assertEquals(listOf("Looks good", "Stop"), layer.buttons())
+        assertEquals(listOf("Looks good", "Stop", "Camera"), layer.buttons())
         assertTrue(layer.button("Stop").isAuthenticationRequired)
         assertEquals(Destination.STOP, destinationOf(shadowOf(layer.button("Stop").actionIntent).savedIntent))
         assertTrue(shadowOf(layer.button("Stop").actionIntent).isActivityIntent)
@@ -300,7 +308,7 @@ class MonitorServiceTest {
         use(link)
         startService()
         link.pause()
-        looper.idleFor(Duration.ofSeconds(2))
+        looper.idleFor(Duration.ofSeconds(18))
         assertEquals("Print paused", nm.getNotification(2).title())
         assertEquals("Filament ran out · benchy", nm.getNotification(2).text())
     }
@@ -339,12 +347,40 @@ class MonitorServiceTest {
     }
 
     @Test
+    fun aRunoutPauseNamesTheEmptyCanvasTray() {
+        fun tray(id: Int, loaded: Boolean) = Tray(0, id, loaded, "PLA", "", "", null)
+        val canvas = MutableStateFlow<Canvas?>(Canvas(listOf(tray(0, true), tray(1, false)), 0, 1))
+        val demo = DemoPrinter(Hub.scope)
+        val link = object : PrinterLink by ReasonLink(demo, { entry(0) }) { override val canvas = canvas }
+        use(link)
+        startService()
+        link.pause()
+        looper.idleFor(Duration.ofSeconds(18))
+        assertEquals("Tray A2 is empty · benchy", nm.getNotification(2).text())
+        // Only a pause: an error with the tray empty keeps its own text.
+        assertNull(emptyActiveTray(null))
+        assertNull(emptyActiveTray(Canvas(listOf(tray(1, true)), 0, 1)))
+    }
+
+    @Test
+    fun anErrorWithAnEmptyTrayDoesNotBlameTheTray() {
+        val canvas = MutableStateFlow<Canvas?>(Canvas(listOf(Tray(0, 0, false, "PLA", "", "", null)), 0, 0))
+        val status = MutableStateFlow<Status?>(job(layer = 5, elapsed = 100))
+        val link = object : PrinterLink by FakeLink(DemoPrinter(Hub.scope), status) { override val canvas = canvas }
+        use(link)
+        startService()
+        status.value = parseStatus(JSONObject().put("PrintInfo", JSONObject().put("Status", PrintState.ERROR).put("Filename", "benchy.gcode")))
+        looper.idleFor(Duration.ofSeconds(2))
+        assertEquals("benchy needs attention", nm.getNotification(2).text())
+    }
+
+    @Test
     fun aFailedReasonLookupKeepsThePlainAlert() {
         val link = ReasonLink(DemoPrinter(Hub.scope)) { throw java.io.IOException("gone") }
         use(link)
         startService()
         link.pause()
-        looper.idleFor(Duration.ofSeconds(2))
+        looper.idleFor(Duration.ofSeconds(18))
         assertEquals("benchy", nm.getNotification(2).text())
     }
 
@@ -357,7 +393,7 @@ class MonitorServiceTest {
         use(link)
         val service = startService()
         link.pause()
-        looper.idleFor(Duration.ofSeconds(2))
+        looper.idleFor(Duration.ofSeconds(18))
         service.destroy()
         looper.idle()
         assertTrue(cancelled)
@@ -411,6 +447,9 @@ class MonitorServiceTest {
         assertEquals("finished", alert(app, st, R.string.alert_finished).channelId)
         assertEquals("stopped", alert(app, st, R.string.alert_stopped).channelId)
         assertEquals("alerts", alert(app, st, R.string.alert_error).channelId)
+        // An error may leave the job running: Pause, as on Home Assistant's alert.
+        assertEquals(listOf("Pause", "Camera"), alert(app, st, R.string.alert_error).buttons())
+        assertEquals(listOf("Camera"), alert(app, st, R.string.alert_finished).buttons())
         assertEquals("10m left", timeLeftAlert(app, parseStatus(JSONObject("{\"PrintInfo\":{\"TotalTicks\":600}}")), "a.gcode").title())
 
         PrintMonitorService.start(app)
@@ -428,7 +467,7 @@ class MonitorServiceTest {
         fun ended(code: Int) = parseStatus(JSONObject().put("PrintInfo", JSONObject()
             .put("Status", code).put("TaskId", "t9").put("Filename", "benchy.gcode")))
         status.value = ended(PrintState.PAUSED)
-        looper.idle()
+        looper.idleFor(Duration.ofSeconds(18))
         assertEquals("Print paused", nm.getNotification(2).title())
         assertNull(Hub.finishFrame.value) // only a finished print's
         status.value = ended(PrintState.COMPLETE)
@@ -439,20 +478,20 @@ class MonitorServiceTest {
     }
 
     @Test
-    fun aFinishOrErrorPhotoLightsTheChamberForThreeMinutes() {
+    fun aFinishOrErrorPhotoLightsTheChamberForTwoMinutes() {
         val demo = DemoPrinter(Hub.scope)
         demo.setLight(false)
         assertTrue(lightForSnapshot(demo, demo.status.value!!))
         assertTrue(demo.status.value!!.light)
         assertTrue(demo.connected.value) // held after the service stops
-        looper.idleFor(Duration.ofMinutes(3))
+        looper.idleFor(Duration.ofMinutes(2))
         assertFalse(demo.status.value!!.light)
         assertFalse(demo.connected.value)
 
         // Already lit: left alone, and nothing is held.
         demo.setLight(true)
         assertFalse(lightForSnapshot(demo, demo.status.value!!))
-        looper.idleFor(Duration.ofMinutes(3))
+        looper.idleFor(Duration.ofMinutes(2))
         assertTrue(demo.status.value!!.light)
         assertFalse(demo.connected.value)
 
@@ -460,7 +499,7 @@ class MonitorServiceTest {
         demo.setLight(false)
         lightForSnapshot(demo, demo.status.value!!)
         demo.setLight(false)
-        looper.idleFor(Duration.ofMinutes(3))
+        looper.idleFor(Duration.ofMinutes(2))
         assertFalse(demo.status.value!!.light)
     }
 }

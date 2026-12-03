@@ -1,0 +1,3 @@
+- Alerts get a Camera button; error alerts also get Pause
+- A pause that ends within 15 seconds no longer alerts; a runout pause names the empty Canvas tray
+- The first-layer snapshot is on by default; the chamber light switched on for a photo goes off after 2 minutes

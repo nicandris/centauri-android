@@ -264,6 +264,7 @@
     <string name="alert_unload_error">Σφάλμα αφαίρεσης νήματος</string>
     <string name="alert_paused">Η εκτύπωση σε παύση</string>
     <string name="alert_stopped">Η εκτύπωση διακόπηκε</string>
+    <string name="reason_tray_empty">Η θήκη %1$s είναι άδεια</string>
     <string name="alert_lost">Χάθηκε η επαφή με τον εκτυπωτή</string>
     <string name="alert_lost_body">Το %1$s σταμάτησε να απαντά κατά την εκτύπωση του %2$s. Η παρακολούθηση τέθηκε σε παύση, πατήστε για επανασύνδεση.</string>
     <string name="channel_paused">Παύση εκτύπωσης</string>

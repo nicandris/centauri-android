@@ -264,6 +264,7 @@
     <string name="alert_unload_error">Fout bij uitvoeren filament</string>
     <string name="alert_paused">Print gepauzeerd</string>
     <string name="alert_stopped">Print gestopt</string>
+    <string name="reason_tray_empty">Vak %1$s is leeg</string>
     <string name="alert_lost">Contact met de printer verloren</string>
     <string name="alert_lost_body">%1$s antwoordt niet meer tijdens %2$s. Bewaking gepauzeerd, tik om opnieuw te verbinden.</string>
     <string name="channel_paused">Print gepauzeerd</string>
