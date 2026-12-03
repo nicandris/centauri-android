@@ -1,0 +1,1 @@
+- Files and History share one Prints tab, with a Files | History switch at the top

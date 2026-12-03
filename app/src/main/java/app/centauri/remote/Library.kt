@@ -9,11 +9,14 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.selected
@@ -23,6 +26,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
@@ -275,6 +280,24 @@ private fun LazyListScope.listTools(query: String, onQuery: (String) -> Unit) = 
                 )
             }
         }
+    }
+}
+
+/** Files and History under one bottom-bar tab; the tab row at the top switches between them. */
+@Composable
+fun PrintsScreen(
+    c: PrinterLink, http: OkHttpClient, st: Status?, pad: PaddingValues, wide: Boolean, labs: Set<Lab>,
+    history: Boolean, onHistory: (Boolean) -> Unit, onStarted: () -> Unit,
+) {
+    val dir = LocalLayoutDirection.current
+    // The tab row takes the top padding; the lists keep the sides and the bottom bar's.
+    val below = PaddingValues(start = pad.calculateStartPadding(dir), end = pad.calculateEndPadding(dir), bottom = pad.calculateBottomPadding())
+    Column(Modifier.padding(top = pad.calculateTopPadding())) {
+        PrimaryTabRow(if (history) 1 else 0) {
+            Tab(!history, { onHistory(false) }, text = { Text(stringResource(R.string.tab_files)) })
+            Tab(history, { onHistory(true) }, text = { Text(stringResource(R.string.tab_history)) })
+        }
+        if (history) HistoryScreen(c, http, st, below, wide, labs, onStarted) else FilesScreen(c, http, st, below, wide, labs, onStarted)
     }
 }
 

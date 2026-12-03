@@ -39,6 +39,7 @@
     <!-- Navigation -->
     <string name="tab_status">Κατάσταση</string>
     <string name="tab_files">Αρχεία</string>
+    <string name="tab_prints">Εκτυπώσεις</string>
     <string name="tab_history">Ιστορικό</string>
     <string name="menu_change_printer">Αλλαγή εκτυπωτή</string>
     <string name="back">Πίσω</string>

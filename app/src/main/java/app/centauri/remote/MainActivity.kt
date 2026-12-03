@@ -188,8 +188,8 @@ private enum class Screen { Tabs, Fullscreen, Settings, About, Labs }
 enum class Tab(val label: Int, val icon: Int) {
     Status(R.string.tab_status, R.drawable.ic_home),
     Control(R.string.tab_control, R.drawable.ic_tune),
-    Files(R.string.tab_files, R.drawable.ic_folder),
-    History(R.string.tab_history, R.drawable.ic_history),
+    // Files and History, switched by a tab row inside.
+    Prints(R.string.tab_prints, R.drawable.ic_folder),
     SpoolTags(R.string.tab_spool_tags, R.drawable.ic_nfc),
 }
 
@@ -409,6 +409,8 @@ private fun Shell(
     }
     val printerName by c.name.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.Status) }
+    // Prints shows History instead of Files.
+    var history by rememberSaveable { mutableStateOf(false) }
     var screen by rememberSaveable { mutableStateOf(Screen.Tabs) }
     var notificationsFirst by rememberSaveable { mutableStateOf(false) }
     // The file a "Print again" shortcut asked to start again.
@@ -420,7 +422,7 @@ private fun Shell(
         when (open?.to) {
             null -> {}
             Destination.CAMERA -> screen = Screen.Fullscreen
-            Destination.FILES -> { tab = Tab.Files; screen = Screen.Tabs }
+            Destination.FILES -> { tab = Tab.Prints; history = false; screen = Screen.Tabs }
             Destination.STATUS, Destination.REPRINT -> { tab = Tab.Status; screen = Screen.Tabs; reprint = open.file }
             Destination.STOP -> { tab = Tab.Status; screen = Screen.Tabs; stopAsked = true }
         }
@@ -556,14 +558,13 @@ private fun Shell(
                             when (t) {
                                 Tab.Status -> StatusScreen(
                                     c, http, connected, offline, st, pad, videoPaused, { videoPaused = it },
-                                    onFullscreen = { screen = Screen.Fullscreen }, onChooseFile = { tab = Tab.Files },
+                                    onFullscreen = { screen = Screen.Fullscreen }, onChooseFile = { tab = Tab.Prints; history = false },
                                     onChangePrinter = { confirmChange = true }, labs = labs, wide = wide,
                                     stopAsked = stopAsked, onStopAsked = { stopAsked = false },
                                 )
                                 Tab.Control -> ControlScreen(c, live, presets, pad, onSavePreset = Hub::savePreset, onDeletePreset = Hub::deletePreset)
                                 // A started print is what the user wants to watch next.
-                                Tab.Files -> FilesScreen(c, http, live, pad, wide, labs, onStarted = { tab = Tab.Status })
-                                Tab.History -> HistoryScreen(c, http, live, pad, wide, labs, onStarted = { tab = Tab.Status })
+                                Tab.Prints -> PrintsScreen(c, http, live, pad, wide, labs, history, { history = it }, onStarted = { tab = Tab.Status })
                                 Tab.SpoolTags -> Box(Modifier.fillMaxSize().padding(pad)) {
                                     SpoolTagForm(SpoolTag.of(0), PaddingValues(16.dp))
                                 }

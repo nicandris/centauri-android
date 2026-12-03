@@ -42,6 +42,7 @@
     <!-- Navigation -->
     <string name="tab_status">Status</string>
     <string name="tab_files">Files</string>
+    <string name="tab_prints">Prints</string>
     <string name="tab_history">History</string>
     <string name="menu_change_printer">Change printer</string>
     <string name="back">Back</string>
