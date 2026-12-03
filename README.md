@@ -16,20 +16,29 @@ Screenshots are from the built-in demo mode, so you can try the app without a pr
 
 ## Features
 
-- **Status and camera**: progress, finish time, temperatures, live view with the chamber light
-- **Control**: temperatures, speed, fans, presets, homing
-- **Files and history**: start a print, print again, see why one failed
-- **Notifications**: progress with Pause/Resume and Stop, alerts with a camera photo
-- **Widgets**, a light tile and launcher shortcuts
+- **Status and camera**: progress, finish time, layer, temperatures, live view and fullscreen, chamber light
+- **Pause, resume and stop**, with confirmation
+- **Control**: nozzle and bed targets, speed modes, fans, presets, homing, moving the axes
+- **Files**: search, sort, thumbnails; start a print (plate side, auto-leveling, timelapse, Canvas tray); delete
+- **History**: how each print ended and why one failed; print again, remove entries
+- **Canvas**: each tray's filament and colour, which one is feeding, which tray a print uses
+- **Notifications**: progress with Pause/Resume and Stop, alerts with a camera photo, a first-layer
+  snapshot, a reminder before the end, lost contact
+- **Widgets**, a chamber light tile, launcher shortcuts, an alarm for when a print ends
+- **Printer details**: rename, firmware, free space, network, printer clock
 - **Demo mode**: try it without a printer
-- Phones, tablets and foldables; English, Dutch and Greek
-- **Labs**: features not yet tried on a real printer, off by default
+- Phones, tablets and foldables; light and dark; English, Dutch and Greek
+- **Labs**, off by default until tried on a real printer: skip preheating and stop filament feed,
+  USB drive in Files, timelapses in History, **Canvas spool tags** (write NTAG213/215/216 filament
+  tags over NFC, from a tray or by hand)
 
 ## Requirements
 
 - Android 13 (API 33) or newer
 - A Centauri Carbon (the original; the Centauri Carbon 2 uses a different protocol) on the same
   network as the phone. Away from home, a VPN into your network works.
+
+Spool tags (Labs) need a phone with NFC; the rest of the app doesn't.
 
 On Android 17 and newer the app asks for **local network access** on first launch; it needs it to
 reach the printer.
@@ -87,12 +96,15 @@ Release builds are unsigned unless a `keystore.properties` file (not tracked) pr
 | Status and commands | JSON over a WebSocket on port 3030 |
 | Camera | MJPEG over HTTP on port 3031, enabled on demand (the printer has few video slots) |
 | Thumbnails | PNGs served by the printer over HTTP |
+| Spool tags | NFC: pages 16–24 of an NTAG213, laid out as on Elegoo's own spools |
 
 Command payloads follow the
 [elegoo-homeassistant](https://github.com/danielcherubini/elegoo-homeassistant) integration; start
 print, file list and file info follow the printer's own web interface; Canvas trays and the tray
 to print from (`slot_map`) follow Elegoo's own
-[elegoo-link](https://github.com/elegooofficial/elegoo-link) client.
+[elegoo-link](https://github.com/elegooofficial/elegoo-link) client. The spool tag layout matches tag dumps in
+[OpenCentauri/Elegoo-Tag-Library](https://github.com/OpenCentauri/Elegoo-Tag-Library); material
+codes come from [Savion/elegoo-rfid-editor](https://github.com/Savion/elegoo-rfid-editor) (MIT).
 
 ## License
 

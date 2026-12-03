@@ -302,14 +302,14 @@ fun FilesScreen(
             },
             detail = {
                 StartPrintPane(
-                    c, http, picked, picked?.let { c.cachedInfo(it.path, it.version) }, st, labs, onStarted,
+                    c, http, picked, picked?.let { c.cachedInfo(it.path, it.version) }, st, onStarted,
                     onDelete = { f -> deleting = listOf(f.path) },
                 ) { picked = null }
             },
         )
     }
     if (!wide) picked?.let { f ->
-        StartPrintSheet(c, http, f, c.cachedInfo(f.path, f.version), st, labs, onStarted, onDelete = { deleting = listOf(f.path) }) {
+        StartPrintSheet(c, http, f, c.cachedInfo(f.path, f.version), st, onStarted, onDelete = { deleting = listOf(f.path) }) {
             picked = null
         }
     }
@@ -568,9 +568,9 @@ private fun FileHeader(http: OkHttpClient, form: StartPrint, onDelete: (() -> Un
 
 /** The Canvas trays the form may feed from: none while the Lab is off or there's no Canvas. */
 @Composable
-private fun loadedTrays(c: PrinterLink, enabled: Boolean): List<Tray> {
+private fun loadedTrays(c: PrinterLink): List<Tray> {
     val canvas by c.canvas.collectAsStateWithLifecycle()
-    return if (enabled) canvas?.trays.orEmpty().filter { it.loaded } else emptyList()
+    return canvas?.trays.orEmpty().filter { it.loaded }
 }
 
 /**
@@ -579,11 +579,11 @@ private fun loadedTrays(c: PrinterLink, enabled: Boolean): List<Tray> {
  */
 @Composable
 private fun StartPrintBody(
-    c: PrinterLink, http: OkHttpClient, form: StartPrint, st: Status?, labs: Set<Lab>, start: () -> Unit,
+    c: PrinterLink, http: OkHttpClient, form: StartPrint, st: Status?, start: () -> Unit,
     onDelete: (() -> Unit)?, scrollArea: Modifier,
 ) {
     val busy = st != null && !st.idle
-    val loaded = loadedTrays(c, Lab.CANVAS_TRAY in labs)
+    val loaded = loadedTrays(c)
     val filament = jobName(form.file.path).filament
     Column(
         scrollArea.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
@@ -632,7 +632,7 @@ private fun StartOptions(form: StartPrint, loaded: List<Tray>, filament: String?
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StartPrintSheet(
-    c: PrinterLink, http: OkHttpClient, f: PrinterFile, cached: FileInfo?, st: Status?, labs: Set<Lab>,
+    c: PrinterLink, http: OkHttpClient, f: PrinterFile, cached: FileInfo?, st: Status?,
     onStarted: () -> Unit, onDelete: (() -> Unit)?, onDismiss: () -> Unit,
 ) {
     val form = rememberStartPrint(c, f, cached, st)
@@ -640,20 +640,20 @@ private fun StartPrintSheet(
     // Stays up while sending: leaving would cancel the request and its outcome would never show.
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !form.sending })
     ModalBottomSheet(onDismissRequest = { if (!form.sending) onDismiss() }, sheetState = sheet) {
-        StartPrintBody(c, http, form, st, labs, start, onDelete, Modifier.weight(1f, fill = false))
+        StartPrintBody(c, http, form, st, start, onDelete, Modifier.weight(1f, fill = false))
     }
 }
 
 /** The start form for a job printed before ("Print again"); if the file is gone, the printer says so. */
 @Composable
 internal fun ReprintDialog(
-    c: PrinterLink, http: OkHttpClient, path: String, st: Status?, labs: Set<Lab>, onStarted: () -> Unit = {}, onDismiss: () -> Unit,
-) = StartPrintSheet(c, http, PrinterFile(path, sizeBytes = 0, created = 0), c.cachedInfo(path, null), st, labs, onStarted, null, onDismiss)
+    c: PrinterLink, http: OkHttpClient, path: String, st: Status?, onStarted: () -> Unit = {}, onDismiss: () -> Unit,
+) = StartPrintSheet(c, http, PrinterFile(path, sizeBytes = 0, created = 0), c.cachedInfo(path, null), st, onStarted, null, onDismiss)
 
 /** Tablet detail pane: the same form, inline beside the list. */
 @Composable
 private fun StartPrintPane(
-    c: PrinterLink, http: OkHttpClient, f: PrinterFile?, cached: FileInfo?, st: Status?, labs: Set<Lab>,
+    c: PrinterLink, http: OkHttpClient, f: PrinterFile?, cached: FileInfo?, st: Status?,
     onStarted: () -> Unit, onDelete: (PrinterFile) -> Unit, onDone: () -> Unit,
 ) {
     if (f == null) {
@@ -663,7 +663,7 @@ private fun StartPrintPane(
     Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
         val form = rememberStartPrint(c, f, cached, st)
         val start = rememberStart(c, form) { onDone(); onStarted() }
-        StartPrintBody(c, http, form, st, labs, start, { onDelete(f) }, Modifier.weight(1f))
+        StartPrintBody(c, http, form, st, start, { onDelete(f) }, Modifier.weight(1f))
     }
 }
 
@@ -763,7 +763,7 @@ fun HistoryScreen(
     }
     if (!wide) opened?.let { e -> ModalBottomSheet(onDismissRequest = { opened = null }) { Details(e) } }
     // The file may have been deleted since; the printer then refuses and the form says so.
-    reprint?.let { e -> ReprintDialog(c, http, e.path, st, labs, onStarted) { reprint = null } }
+    reprint?.let { e -> ReprintDialog(c, http, e.path, st, onStarted) { reprint = null } }
     deleting?.let { e ->
         ConfirmDialog(
             title = stringResource(R.string.history_delete_title, jobName(e.path).title),

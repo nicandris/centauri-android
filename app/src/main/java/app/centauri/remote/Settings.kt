@@ -119,6 +119,7 @@ fun SettingsScreen(
     val res = LocalResources.current
     val printerName by c.name.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
+    var spoolTag by remember { mutableStateOf(false) }
     // The printer's web UI logo tells stock Elegoo firmware from OpenCentauri at a glance; nothing shown if it has none.
     val logo by produceState<Bitmap?>(null, c) { if (c !is DemoPrinter) value = printerLogo(http, c.printer.ip) }
     Scaffold(
@@ -192,6 +193,12 @@ fun SettingsScreen(
                 onChange = Hub::setDynamicColor,
             )
             LanguageRow()
+            val labs by Hub.labs.collectAsStateWithLifecycle()
+            if (Lab.SPOOL_TAG in labs) ListItem(
+                headlineContent = { Text(stringResource(R.string.spool_tag_write)) },
+                supportingContent = { Text(stringResource(R.string.spool_tag_row_body)) },
+                modifier = Modifier.clickable(role = Role.Button) { spoolTag = true },
+            )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.menu_labs)) },
                 supportingContent = { Text(stringResource(R.string.labs_row_body)) },
@@ -204,6 +211,7 @@ fun SettingsScreen(
         }
     }
     SettingsDialogs(c, null, emptyList(), dialog, onSavePreset = {}) { dialog = null }
+    if (spoolTag) SpoolTagSheet(SpoolTag.of(0)) { spoolTag = false }
 }
 
 /** Settings-style pages on a tablet: one readable column, at most 640 dp wide, centred. */

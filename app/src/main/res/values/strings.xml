@@ -335,8 +335,6 @@
     <string name="labs_intro">Features built from Elegoo\'s and others\' code but not yet tried on a real printer. They stay off until you switch them on; use them with care.</string>
     <string name="lab_steps_title">Skip preheating, stop filament feed</string>
     <string name="lab_steps_body">Buttons on the status screen while the printer preheats or feeds filament.</string>
-    <string name="lab_tray_title">Canvas tray choice</string>
-    <string name="lab_tray_body">When starting a print, pick which Canvas tray a single-color file feeds from.</string>
     <!-- Shell: Control tab, settings gear, connection line (UX 2.1, 2.2) -->
     <string name="tab_control">Control</string>
     <string name="settings">Settings</string>
@@ -437,6 +435,21 @@
     <string name="lab_usb_body">Switch Files between the printer\'s storage and a USB drive. Untested: the USB folder name comes from the SDCP spec, not from a real printer.</string>
     <string name="lab_timelapse_title">Timelapses in History</string>
     <string name="lab_timelapse_body">Play a print\'s timelapse from History in your video app, and filter History to prints that have one. Untested on a real printer.</string>
+    <string name="lab_spool_title">Spool tags</string>
+    <string name="lab_spool_body">Write Canvas filament tags (NTAG213, 215 or 216 stickers) from a tray\'s details or from Settings. Untested on a real Canvas.</string>
+    <string name="spool_tag_write">Write a spool tag</string>
+    <string name="spool_tag_row_body">Program an NFC sticker the Canvas reads as a filament spool</string>
+    <string name="spool_material">Material</string>
+    <string name="spool_min_temp">Nozzle min °C</string>
+    <string name="spool_max_temp">Nozzle max °C</string>
+    <string name="spool_grams">%1$d g</string>
+    <string name="spool_hold">Hold a blank NTAG213, 215 or 216 tag to the back of the phone.</string>
+    <string name="spool_written">Written. Hold another tag to write the same again.</string>
+    <string name="spool_failed">Couldn\'t write that tag. Hold it still until it beeps; locked tags can\'t be rewritten.</string>
+    <string name="spool_fix">Check the color (6 hex digits) and the temperatures (150–400 °C, min up to max).</string>
+    <string name="spool_no_nfc">This phone has no NFC.</string>
+    <string name="spool_nfc_off">NFC is off.</string>
+    <string name="spool_nfc_settings">Turn on NFC</string>
     <string name="history_pick">Pick a print to see its details</string>
     <string name="welcome_still_looking">Still looking… some Wi-Fi networks drop the first try</string>
     <string name="welcome_ip_failed">No Centauri answered at %1$s. Check the address on the printer (Settings → Network).</string>

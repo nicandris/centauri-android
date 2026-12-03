@@ -1,0 +1,2 @@
+- Labs: write Canvas spool tags (NTAG213/215/216 stickers) from a tray's details or from Settings
+- Canvas: choosing the tray a print uses is out of Labs (tried on a real Canvas)

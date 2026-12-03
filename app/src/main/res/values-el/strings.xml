@@ -1,3 +1,7 @@
+<!--
+  These translations were made with AI.
+  Any and all corrections are welcome: open an issue or a pull request.
+-->
 <resources>
     <!-- Welcome / setup -->
     <string name="welcome_title">Συνδέστε τον Centauri Carbon σας</string>
@@ -315,8 +319,6 @@
     <string name="labs_intro">Λειτουργίες βασισμένες σε κώδικα της Elegoo και άλλων, που δεν έχουν δοκιμαστεί ακόμα σε πραγματικό εκτυπωτή. Μένουν απενεργοποιημένες μέχρι να τις ενεργοποιήσετε· χρησιμοποιήστε τες με προσοχή.</string>
     <string name="lab_steps_title">Παράλειψη προθέρμανσης, διακοπή τροφοδοσίας νήματος</string>
     <string name="lab_steps_body">Κουμπιά στην οθόνη κατάστασης όσο ο εκτυπωτής προθερμαίνεται ή τροφοδοτεί νήμα.</string>
-    <string name="lab_tray_title">Επιλογή θήκης Canvas</string>
-    <string name="lab_tray_body">Κατά την έναρξη εκτύπωσης, επιλέξτε από ποια θήκη Canvas τροφοδοτείται ένα μονόχρωμο αρχείο.</string>
     <!-- Shell: Control tab, settings gear, connection line (UX 2.1, 2.2) -->
     <string name="tab_control">Χειρισμός</string>
     <string name="settings">Ρυθμίσεις</string>
@@ -414,6 +416,21 @@
     <string name="lab_usb_body">Εναλλαγή στα Αρχεία ανάμεσα στον χώρο αποθήκευσης του εκτυπωτή και μια μονάδα USB. Δεν έχει δοκιμαστεί: το όνομα φακέλου USB προέρχεται από την προδιαγραφή SDCP, όχι από πραγματικό εκτυπωτή.</string>
     <string name="lab_timelapse_title">Timelapse στο Ιστορικό</string>
     <string name="lab_timelapse_body">Αναπαραγωγή του timelapse μιας εκτύπωσης από το Ιστορικό στην εφαρμογή βίντεο, και προβολή μόνο των εκτυπώσεων που έχουν timelapse. Δεν έχει δοκιμαστεί σε πραγματικό εκτυπωτή.</string>
+    <string name="lab_spool_title">Ετικέτες καρουλιού</string>
+    <string name="lab_spool_body">Γράψτε ετικέτες νήματος για το Canvas (αυτοκόλλητα NTAG213, 215 ή 216) από τις λεπτομέρειες μιας θήκης ή από τις Ρυθμίσεις. Δεν έχει δοκιμαστεί σε πραγματικό Canvas.</string>
+    <string name="spool_tag_write">Εγγραφή ετικέτας καρουλιού</string>
+    <string name="spool_tag_row_body">Προγραμματίστε ένα αυτοκόλλητο NFC που το Canvas διαβάζει ως καρούλι νήματος</string>
+    <string name="spool_material">Υλικό</string>
+    <string name="spool_min_temp">Ακροφύσιο ελάχ. °C</string>
+    <string name="spool_max_temp">Ακροφύσιο μέγ. °C</string>
+    <string name="spool_grams">%1$d g</string>
+    <string name="spool_hold">Κρατήστε μια κενή ετικέτα NTAG213, 215 ή 216 στο πίσω μέρος του τηλεφώνου.</string>
+    <string name="spool_written">Γράφτηκε. Κρατήστε άλλη ετικέτα για να γράψετε το ίδιο ξανά.</string>
+    <string name="spool_failed">Η ετικέτα δεν γράφτηκε. Κρατήστε την ακίνητη μέχρι τον ήχο· οι κλειδωμένες ετικέτες δεν ξαναγράφονται.</string>
+    <string name="spool_fix">Ελέγξτε το χρώμα (6 δεκαεξαδικά ψηφία) και τις θερμοκρασίες (150–400 °C, ελάχ. έως μέγ.).</string>
+    <string name="spool_no_nfc">Αυτό το τηλέφωνο δεν έχει NFC.</string>
+    <string name="spool_nfc_off">Το NFC είναι κλειστό.</string>
+    <string name="spool_nfc_settings">Ενεργοποίηση NFC</string>
     <string name="history_pick">Επιλέξτε μια εκτύπωση για να δείτε τις λεπτομέρειες</string>
     <string name="welcome_still_looking">Η αναζήτηση συνεχίζεται… ορισμένα δίκτυα Wi-Fi χάνουν την πρώτη προσπάθεια</string>
     <string name="welcome_ip_failed">Κανένας Centauri δεν απάντησε στη διεύθυνση %1$s. Ελέγξτε τη διεύθυνση στον εκτυπωτή (Ρυθμίσεις → Δίκτυο).</string>
