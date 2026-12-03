@@ -6,18 +6,29 @@ import android.nfc.NfcAdapter
 import android.nfc.tech.NfcA
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -31,9 +42,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,9 +54,24 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -51,11 +79,20 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlin.math.cos
+import kotlin.math.sin
 
 // The form survives process death and the configuration changes the activity doesn't handle itself.
 private val SpoolTagSaver = listSaver<SpoolTag, Int>(
@@ -63,9 +100,14 @@ private val SpoolTagSaver = listSaver<SpoolTag, Int>(
     restore = { SpoolTag(it[0], it[1], it[2], it[3], it[4], it[5]) },
 )
 
+/** A few common filament colours; the hex field takes any other. */
+private val SWATCHES = listOf(0xFFFFFF, 0x111111, 0x808080, 0xE2231A, 0xFF3700, 0xFFD400, 0x1FA64A, 0x2F6FB5, 0x8A3FD1, 0xF4A6C6)
+
+private enum class TagWrite { Idle, Armed, Written, Failed }
+
 /**
- * Writes an Elegoo Canvas spool tag: fill in the filament, then hold blank tags to the phone. NFC
- * reader mode stays on while the form is on screen, so several spools can be tagged in a row.
+ * Writes an Elegoo Canvas spool tag: fill in the filament, tap the spool, hold a blank tag to the phone.
+ * One tap writes one tag, so a tag that happens to come near the phone is never overwritten.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -79,7 +121,9 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
     var color by rememberSaveable { mutableStateOf("%06X".format(start.color)) }
     var minTemp by rememberSaveable { mutableStateOf(start.minTemp.toString()) }
     var maxTemp by rememberSaveable { mutableStateOf(start.maxTemp.toString()) }
-    // null: waiting for a tag, or writing one; true: the last tag was written; false: it failed.
+    // Set by a tap on the spool, cleared once a tag has been written or has failed.
+    var armed by remember { mutableStateOf(false) }
+    // null: nothing written since the last change; true: the last tag was written; false: it failed.
     var written by remember { mutableStateOf<Boolean?>(null) }
     // Tags written since the form opened: the status counts them, so a second success doesn't look like the first.
     var count by rememberSaveable { mutableStateOf(0) }
@@ -97,17 +141,20 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
         nfcOn = adapter?.isEnabled == true
         onPauseOrDispose {}
     }
+    val canWrite = adapter != null && nfcOn && ready != null
+    LaunchedEffect(canWrite) { if (!canWrite) armed = false }
     val current by rememberUpdatedState(ready)
     DisposableEffect(adapter, nfcOn, activity) {
         if (adapter != null && nfcOn && activity != null) {
+            // Reader mode stays on while the form shows, so a tag near the phone doesn't open another app.
             // Called on a binder thread, where blocking tag I/O is expected.
             adapter.enableReaderMode(activity, { t ->
+                if (!armed) return@enableReaderMode
                 val data = current?.encode() ?: return@enableReaderMode
-                // The last tag's "written" must not stand while this one is still in the air.
-                written = null
                 val ok = runCatching { NfcA.get(t)!!.use { it.connect(); writeSpoolTag(data, it::transceive) } }.isSuccess
                 if (ok) count++
                 written = ok
+                armed = false
                 activity.runOnUiThread { haptic.performHapticFeedback(if (ok) HapticFeedbackType.Confirm else HapticFeedbackType.Reject) }
             }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null)
         }
@@ -119,13 +166,78 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.spool_tag_write), style = MaterialTheme.typography.titleLarge)
-        Picker(stringResource(R.string.spool_material), tag.family.name, TAG_MATERIALS.map { it.name }) {
-            edit(SpoolTag.of(it, color = tag.color)); minTemp = TAG_MATERIALS[it].minTemp.toString(); maxTemp = TAG_MATERIALS[it].maxTemp.toString()
+        val shown = tag.copy(color = rgb ?: tag.color, minTemp = min ?: tag.minTemp, maxTemp = max ?: tag.maxTemp)
+        val state = when {
+            armed -> TagWrite.Armed
+            written == true -> TagWrite.Written
+            written == false -> TagWrite.Failed
+            else -> TagWrite.Idle
         }
-        val subtypes = tag.family.subtypes.entries.toList()
-        Picker(stringResource(R.string.tray_type), tag.name, subtypes.map { it.value }) { edit(tag.copy(subtype = subtypes[it].key)) }
+        val description = stringResource(R.string.spool_desc, shown.name, "%06X".format(shown.color), shown.grams)
+        Spool(
+            shown, state,
+            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 280.dp).fillMaxWidth(0.8f).aspectRatio(1f)
+                .clip(CircleShape)
+                .clickable(
+                    enabled = canWrite, role = Role.Button,
+                    onClickLabel = stringResource(if (armed) android.R.string.cancel else R.string.spool_tag_write),
+                ) { armed = !armed; written = null }
+                .semantics { contentDescription = description },
+        )
+        val status = when {
+            adapter == null -> R.string.spool_no_nfc
+            !nfcOn -> R.string.spool_nfc_off
+            ready == null -> R.string.spool_fix
+            armed -> R.string.spool_hold
+            written == true -> R.string.spool_written
+            written == false -> R.string.spool_failed
+            else -> R.string.spool_tap
+        }
+        Text(
+            if (status == R.string.spool_written) stringResource(status, count) else stringResource(status),
+            Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            color = if (written == false || ready == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+        if (adapter != null && !nfcOn) {
+            TextButton({
+                try {
+                    ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
+                } catch (_: ActivityNotFoundException) {
+                    snack.say(res.getString(R.string.no_app))
+                }
+            }, Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.spool_nfc_settings)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Picker(stringResource(R.string.spool_material), tag.family.name, TAG_MATERIALS.map { it.name }, Modifier.weight(1f)) {
+                edit(SpoolTag.of(it, color = tag.color)); minTemp = TAG_MATERIALS[it].minTemp.toString(); maxTemp = TAG_MATERIALS[it].maxTemp.toString()
+            }
+            val subtypes = tag.family.subtypes.entries.toList()
+            Picker(stringResource(R.string.tray_type), tag.name, subtypes.map { it.value }, Modifier.weight(1f)) { edit(tag.copy(subtype = subtypes[it].key)) }
+        }
+        // The colour the form opened with (a tray's own) comes first.
+        FlowRow(Modifier.selectableGroup()) {
+            (listOf(start.color) + SWATCHES).distinct().forEach { c ->
+                val hex = "%06X".format(c)
+                val on = color == hex
+                Box(
+                    Modifier.minimumInteractiveComponentSize()
+                        .selectable(on, role = Role.RadioButton) { color = hex; written = null }
+                        .semantics { contentDescription = "#$hex" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(36.dp)
+                            .border(3.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                            .padding(5.dp).clip(CircleShape).background(Color(0xFF000000 or c.toLong()))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    )
+                }
+            }
+        }
         OutlinedTextField(
-            color, { color = it.filter { c -> c.isLetterOrDigit() }.take(6).uppercase(); written = null },
+            color, { color = it.filter { c -> c.isLetterOrDigit() }.take(6).uppercase(); written = null }, Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.tray_colour)) }, prefix = { Text("#") }, singleLine = true, isError = rgb == null,
             trailingIcon = { Box(Modifier.size(24.dp).clip(CircleShape).background(Color(0xFF000000 or (rgb ?: 0).toLong()))) },
         )
@@ -143,28 +255,107 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SpoolTag.WEIGHTS.forEach { g -> FilterChip(tag.grams == g, { edit(tag.copy(grams = g)) }, { Text(stringResource(R.string.spool_grams, g)) }) }
         }
-        val status = when {
-            adapter == null -> R.string.spool_no_nfc
-            !nfcOn -> R.string.spool_nfc_off
-            ready == null -> R.string.spool_fix
-            written == true -> R.string.spool_written
-            written == false -> R.string.spool_failed
-            else -> R.string.spool_hold
+    }
+}
+
+private val KRAFT = Color(0xFFD9A66C)
+private val KRAFT_DARK = Color(0xFFB9824A)
+private val INK = Color(0xFF3B2A1A)
+private val HOLE = Color(0xFF6B4A2A)
+
+/**
+ * An Elegoo RFID spool seen flat, drawn in a 280-unit square around its centre: [tag]'s filament shows
+ * in the window and past the rim, its name and temperatures are on the label, its weight on the gauge.
+ */
+@Composable
+private fun Spool(tag: SpoolTag, state: TagWrite, modifier: Modifier) {
+    val measurer = rememberTextMeasurer(cacheSize = 16)
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
+    val pulse = if (state == TagWrite.Armed) {
+        rememberInfiniteTransition(label = "armed").animateFloat(0f, 1f, infiniteRepeatable(tween(1600)), label = "wave").value
+    } else 0f
+    Canvas(modifier) {
+        val filament = Color(0xFF000000 or tag.color.toLong())
+        val winding = lerp(filament, Color.Black, 0.22f)
+        // [size] is in drawing units: the canvas is scaled, so text is measured at that many pixels.
+        fun DrawScope.text(
+            s: String, x: Float, y: Float, size: Float, weight: FontWeight, color: Color = INK,
+            centre: Boolean = true, middle: Boolean = false, maxWidth: Float = Float.MAX_VALUE,
+        ) {
+            fun measure(px: Float) = measurer.measure(s, TextStyle(color = color, fontSize = (px / density / fontScale).sp, fontWeight = weight))
+            var t = measure(size)
+            if (t.size.width > maxWidth) t = measure(size * maxWidth / t.size.width)
+            val left = if (centre) x - t.size.width / 2f else x
+            val top = if (middle) y - t.size.height / 2f else y - t.firstBaseline
+            drawText(t, topLeft = Offset(left, top))
         }
-        Text(
-            if (status == R.string.spool_written) stringResource(status, count) else stringResource(status),
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (written == false || ready == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        )
-        if (adapter != null && !nfcOn) {
-            TextButton({
-                try {
-                    ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
-                } catch (_: ActivityNotFoundException) {
-                    snack.say(res.getString(R.string.no_app))
+        val unit = size.minDimension / 280f
+        withTransform({ translate(center.x, center.y); scale(unit, unit, Offset.Zero) }) {
+            // The filament wound out past the flange, then the flange.
+            drawCircle(filament, 129f, Offset.Zero)
+            for (r in 125..129 step 2) drawCircle(winding, r.toFloat(), Offset.Zero, style = Stroke(0.8f))
+            if (pulse > 0f) drawCircle(accent.copy(alpha = 1f - pulse), 126f + 14f * pulse, Offset.Zero, style = Stroke(3f))
+            drawCircle(KRAFT, 124f, Offset.Zero)
+            drawCircle(KRAFT_DARK, 124f, Offset.Zero, style = Stroke(3f))
+            drawCircle(HOLE, 31f, Offset.Zero)
+            drawCircle(KRAFT_DARK, 31f, Offset.Zero, style = Stroke(3f))
+
+            // One window on the left: the rim is its base, it points at the hole, the windings show through it.
+            val window = Path().apply {
+                moveTo(-52f, 0f)
+                lineTo(-88.3f, -46.9f)
+                arcTo(Rect(Offset.Zero, 100f), 208f, -56f, false)
+                close()
+            }
+            drawPath(window, INK.copy(alpha = 0.35f), style = Stroke(13f, join = StrokeJoin.Round))
+            drawPath(window, filament)
+            drawPath(window, filament, style = Stroke(10f, join = StrokeJoin.Round))
+            clipPath(window) { for (r in 40..104 step 3) drawCircle(winding, r.toFloat(), Offset.Zero, style = Stroke(1f)) }
+
+            text("((·)) RFID", 0f, -103f, 8f, FontWeight.Bold)
+            text("ELEGOO", 0f, -80f, 22f, FontWeight.ExtraBold)
+
+            // Elegoo's remaining-filament gauge along the bottom, the tag's weight marked.
+            listOf(1000, 750, 500, 250, 100).forEachIndexed { i, g ->
+                val a = Math.toRadians(122.0 - i * 16)
+                val c = cos(a).toFloat()
+                val s = sin(a).toFloat()
+                val on = g == tag.grams
+                val inner = if (on) 98f else 104f
+                drawLine(if (on) filament else INK, Offset(114f * c, 114f * s), Offset(inner * c, inner * s), if (on) 5f else 2f, StrokeCap.Round)
+                text("${g}g", 90f * c, 90f * s + 3f, if (on) 11f else 8.5f, if (on) FontWeight.ExtraBold else FontWeight.SemiBold)
+            }
+
+            // The label: the filament's colour behind its name, then diameter and nozzle range.
+            drawRoundRect(filament, Offset(38f, -14f), Size(76f, 26f), CornerRadius(3f))
+            drawRoundRect(INK, Offset(38f, -14f), Size(76f, 26f), CornerRadius(3f), style = Stroke(1f))
+            val onFilament = if (filament.luminance() > 0.4f) Color(0xFF1D1B20) else Color.White
+            text(tag.name, 76f, -1f, 15f, FontWeight.ExtraBold, onFilament, middle = true, maxWidth = 70f)
+            text("Ø 1.75 mm", 42f, 32f, 12f, FontWeight.Bold, centre = false)
+            text("${tag.minTemp}–${tag.maxTemp} °C", 42f, 50f, 12f, FontWeight.Bold, centre = false, maxWidth = 72f)
+
+            // Armed, written or failed, in a badge on the rim.
+            if (state != TagWrite.Idle) translate(88f, -88f) {
+                when (state) {
+                    TagWrite.Armed -> {
+                        drawCircle(accent, 20f, Offset.Zero)
+                        for (r in listOf(8f, 14f)) {
+                            drawArc(onAccent, -50f, 100f, false, Offset(-8f - r, -r), Size(2 * r, 2 * r), style = Stroke(3f, cap = StrokeCap.Round))
+                        }
+                    }
+                    TagWrite.Written -> {
+                        drawCircle(Color(0xFF1FA64A), 20f, Offset.Zero)
+                        val tick = Path().apply { moveTo(-9f, 0f); lineTo(-3f, 7f); lineTo(9f, -7f) }
+                        drawPath(tick, Color.White, style = Stroke(4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
+                    else -> {
+                        drawCircle(Color(0xFFD32F2F), 20f, Offset.Zero)
+                        drawLine(Color.White, Offset(-7f, -7f), Offset(7f, 7f), 4f, StrokeCap.Round)
+                        drawLine(Color.White, Offset(7f, -7f), Offset(-7f, 7f), 4f, StrokeCap.Round)
+                    }
                 }
-            }) { Text(stringResource(R.string.spool_nfc_settings)) }
+            }
         }
     }
 }
@@ -179,9 +370,9 @@ fun SpoolTagSheet(start: SpoolTag, onDismiss: () -> Unit) =
 
 /** A labelled row that opens a menu of [options]; [onPick] gets the chosen index. */
 @Composable
-private fun Picker(label: String, value: String, options: List<String>, onPick: (Int) -> Unit) {
+private fun Picker(label: String, value: String, options: List<String>, modifier: Modifier, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
+    Box(modifier) {
         ListItem(
             overlineContent = { Text(label) },
             modifier = Modifier.clickable(role = Role.DropdownList) { open = true },

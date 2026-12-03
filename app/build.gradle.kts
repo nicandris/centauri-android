@@ -112,7 +112,7 @@ tasks.register<JacocoCoverageVerification>("verifyDebugUnitTestCoverage") {
                 "**/AboutKt*", "**/LabsKt*", "**/LibraryKt*", "**/MainActivity*", "**/SettingsKt*",
                 "**/StatusScreenKt*", "**/SpoolTagSheetKt*", "**/ThemeKt*", "**/Screen.class", "**/Tab.class", "**/Change.class",
                 "**/Change$*.class", "**/StartPrint.class", "**/Confirm.class", "**/SettingsDialog.class",
-                "**/SettingsDialog$*.class", "**/OpenRequest.class",
+                "**/SettingsDialog$*.class", "**/OpenRequest.class", "**/TagWrite.class",
             )
         },
     )
