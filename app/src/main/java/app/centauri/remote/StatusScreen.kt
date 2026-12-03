@@ -144,7 +144,7 @@ fun StatusScreen(
     val cards: @Composable (Status) -> Unit = { s ->
         JobCard(c, http, s, onChooseFile, labs, stopAsked, onStopAsked)
         TempsCard(c, s)
-        CanvasCard(c)
+        CanvasCard(c, labs)
     }
     val camera: @Composable () -> Unit = { CameraView(c, http, false, videoPaused, onVideoPausedChange, onFullscreen) }
     val base = Modifier.fillMaxSize().padding(pad)
@@ -755,9 +755,10 @@ private fun TempsCard(c: PrinterLink, st: Status) {
 
 /** The Canvas's trays, the one feeding the nozzle outlined; tap one for its details. Only shown while a Canvas is attached. */
 @Composable
-private fun CanvasCard(c: PrinterLink) {
+private fun CanvasCard(c: PrinterLink, labs: Set<Lab>) {
     val canvas by c.canvas.collectAsStateWithLifecycle()
     var details by remember { mutableStateOf<Tray?>(null) }
+    var tagFor by remember { mutableStateOf<SpoolTag?>(null) }
     // No card for a Canvas that reports no connected trays.
     val cv = canvas?.takeIf { it.trays.isNotEmpty() } ?: return
     val detailsLabel = stringResource(R.string.tray_details)
@@ -785,13 +786,17 @@ private fun CanvasCard(c: PrinterLink) {
             }
         }
     }
-    details?.let { t -> TraySheet(t, cv.isActive(t)) { details = null } }
+    details?.let { t ->
+        val writeTag = if (Lab.SPOOL_TAG in labs && t.loaded) ({ details = null; tagFor = SpoolTag.forTray(t) }) else null
+        TraySheet(t, cv.isActive(t), writeTag) { details = null }
+    }
+    tagFor?.let { SpoolTagSheet(it) { tagFor = null } }
 }
 
-/** What the printer knows about one tray; read-only. */
+/** What the printer knows about one tray, and (Labs) a button to write it to a spool tag. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TraySheet(t: Tray, active: Boolean, onDismiss: () -> Unit) {
+private fun TraySheet(t: Tray, active: Boolean, onWriteTag: (() -> Unit)?, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -815,6 +820,7 @@ private fun TraySheet(t: Tray, active: Boolean, onDismiss: () -> Unit) {
                     Text(value, Modifier.weight(3f), style = MaterialTheme.typography.bodyLarge)
                 }
             }
+            onWriteTag?.let { OutlinedButton(it) { Text(stringResource(R.string.spool_tag_write)) } }
         }
     }
 }

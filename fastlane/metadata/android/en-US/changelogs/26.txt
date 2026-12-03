@@ -1,0 +1,1 @@
+- Labs: write Canvas spool tags (NTAG213/215/216 stickers) from a tray's details or from Settings

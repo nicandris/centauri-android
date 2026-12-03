@@ -1,0 +1,98 @@
+package app.centauri.remote
+
+// Elegoo Canvas spool tags: an NTAG213/215/216 sticker the Canvas reads to know a spool's filament.
+// The layout matches the tags on Elegoo's own spools (dumps in OpenCentauri/Elegoo-Tag-Library);
+// material and subtype codes come from Savion/elegoo-rfid-editor (MIT License, Copyright (c) 2026
+// Savion). Elegoo's own guide (elegooofficial/ELEGOO-RFID-Tag-Guide) has the offsets wrong.
+
+/** A filament family as the tag names it: [code] fills page 18, [subtypes] maps page 19's second byte to a name. */
+class TagMaterial(val name: String, val code: Long, val minTemp: Int, val maxTemp: Int, val subtypes: Map<Int, String>)
+
+/**
+ * Family index (page 19's first byte) is the position in this list. Subtypes Savion found the
+ * CC2 doesn't show are left out. Temperatures are only defaults for the form.
+ */
+val TAG_MATERIALS = listOf(
+    TagMaterial(
+        "PLA", 0x00807665, 190, 230,
+        mapOf(
+            0 to "PLA", 1 to "PLA+", 2 to "PLA Pro", 3 to "PLA Silk", 4 to "PLA-CF", 6 to "PLA Matte", 7 to "PLA Fluo",
+            8 to "PLA Wood", 9 to "PLA Basic", 10 to "RAPID PLA+", 11 to "PLA Marble", 12 to "PLA Galaxy", 13 to "PLA Red Copper",
+        ),
+    ),
+    TagMaterial(
+        "PETG", 0x80698471, 230, 260,
+        mapOf(0 to "PETG", 1 to "PETG-CF", 2 to "PETG-GF", 3 to "PETG Pro", 4 to "PETG Translucent", 5 to "RAPID PETG"),
+    ),
+    TagMaterial("ABS", 0x00656683, 240, 280, mapOf(0 to "ABS")),
+    TagMaterial("TPU", 0x00848085, 220, 240, mapOf(0 to "TPU", 1 to "TPU 95A", 2 to "RAPID TPU 95A")),
+    TagMaterial("PA", 0x00008065, 260, 300, mapOf(0 to "PA", 3 to "PAHT-CF")),
+    TagMaterial("CPE", 0x00678069, 250, 270, mapOf(0 to "CPE")),
+    TagMaterial("PC", 0x00008067, 260, 290, mapOf(0 to "PC", 2 to "PC-FR")),
+    TagMaterial("PVA", 0x00808665, 190, 220, mapOf(0 to "PVA")),
+    TagMaterial("ASA", 0x00658365, 240, 280, mapOf(0 to "ASA")),
+    TagMaterial("BVOH", 0x42564F48, 190, 220, mapOf(0 to "BVOH")),
+    TagMaterial("EVA", 0x00455641, 190, 220, mapOf(0 to "EVA")),
+    TagMaterial("HIPS", 0x48495053, 230, 250, mapOf(0 to "HIPS")),
+    TagMaterial("PP", 0x00005050, 220, 250, mapOf(0 to "PP")),
+    TagMaterial("PPA", 0x00505041, 290, 320, mapOf(0 to "PPA")),
+    TagMaterial("PPS", 0x00505053, 300, 340, mapOf(0 to "PPS")),
+)
+
+/** What a tag says: [material] indexes [TAG_MATERIALS], [subtype] is a key of its subtypes, [color] is 0xRRGGBB. */
+data class SpoolTag(val material: Int, val subtype: Int, val color: Int, val minTemp: Int, val maxTemp: Int, val grams: Int = 1000) {
+    val family get() = TAG_MATERIALS[material]
+    val name get() = family.subtypes.getValue(subtype)
+
+    /** Pages 16–24, laid out as on Elegoo's spools: 1.75 mm, maker "ELEGOO" (EE…), the same trailer. */
+    fun encode(): ByteArray {
+        val b = ByteArray(TAG_BYTES)
+        fun put(at: Int, value: Long, size: Int) = repeat(size) { b[at + it] = (value shr (8 * (size - 1 - it))).toByte() }
+        b[0] = 0x36
+        put(1, 0xEEEEEEEE, 4)
+        put(8, family.code, 4)
+        b[12] = material.toByte()
+        b[13] = subtype.toByte()
+        put(16, color.toLong(), 3)
+        b[19] = 0xFF.toByte()
+        put(20, minTemp.toLong(), 2)
+        put(22, maxTemp.toLong(), 2)
+        put(28, 175, 2)
+        put(30, grams.toLong(), 2)
+        put(32, 0x0036C800, 4)
+        return b
+    }
+
+    companion object {
+        /** The Canvas reads pages 0–44, so NTAG213 (45 pages) is the smallest tag that works. */
+        const val FIRST_PAGE = 16
+        const val TAG_BYTES = 36
+        val WEIGHTS = listOf(1000, 750, 500, 250)
+
+        fun of(material: Int, subtype: Int = 0, color: Int = 0xFFFFFF) =
+            TAG_MATERIALS[material].let { SpoolTag(material, subtype, color, it.minTemp, it.maxTemp) }
+
+        /** A tag for what the printer reports in a tray: its filament name, else its type; PLA when neither is known. */
+        fun forTray(t: Tray): SpoolTag {
+            val color = t.color ?: 0xFFFFFF
+            for (wanted in listOf(t.name, t.type)) TAG_MATERIALS.forEachIndexed { i, m ->
+                m.subtypes.entries.firstOrNull { it.value.equals(wanted, ignoreCase = true) }?.let { return of(i, it.key, color) }
+            }
+            // Longest name first, so "PPA-CF" is PPA, not PP.
+            val family = TAG_MATERIALS.filter { t.type.startsWith(it.name, ignoreCase = true) }.maxByOrNull { it.name.length }
+            return of(TAG_MATERIALS.indexOf(family).coerceAtLeast(0), color = color)
+        }
+    }
+}
+
+/**
+ * Writes [data] from page [SpoolTag.FIRST_PAGE] with NTAG WRITE (A2) and reads it back with READ (30,
+ * four pages per answer). Throws when the tag refuses a page or reads back different: a locked
+ * Elegoo tag, a tag pulled away too soon, or one too small.
+ */
+fun writeSpoolTag(data: ByteArray, transceive: (ByteArray) -> ByteArray) {
+    val pages = data.size / 4
+    repeat(pages) { i -> transceive(byteArrayOf(0xA2.toByte(), (SpoolTag.FIRST_PAGE + i).toByte()) + data.copyOfRange(4 * i, 4 * i + 4)) }
+    val back = (0 until pages step 4).flatMap { i -> transceive(byteArrayOf(0x30, (SpoolTag.FIRST_PAGE + i).toByte())).take(16) }
+    check(back.take(data.size) == data.toList()) { "The tag read back different data" }
+}

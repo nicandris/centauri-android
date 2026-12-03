@@ -33,6 +33,10 @@ What's not done yet, and why. Command numbers are SDCP `Cmd` ids (see `Protocol.
 - Canvas: tray list and start print with a chosen tray follow Elegoo's elegoo-link source
   (`handleCanvasStatus`, `slot_map` = `[{t, canvas_id, tray_id}]`); no Canvas here to run them on.
 
+- Spool tags (Lab): writes pages 16–24 of an NTAG213 the way Elegoo's own spools are laid out
+  (OpenCentauri/Elegoo-Tag-Library dumps; codes from Savion/elegoo-rfid-editor). Only plain PLA
+  is confirmed by real dumps; no tag written by the app has been put on a Canvas yet.
+
 - Delete files (Cmd 259) and delete history entries (Cmd 322): payloads follow the printer's web
   UI and work in demo mode, but weren't run against the real printer (irreversible).
 - Jog (Cmd 401 `{Axis, Step}`, from elegoo-link, where it's switched off for the CC1), skip

@@ -34,6 +34,7 @@ enum class Lab(@StringRes val title: Int, @StringRes val body: Int) {
     CANVAS_TRAY(R.string.lab_tray_title, R.string.lab_tray_body),
     USB_STORAGE(R.string.lab_usb_title, R.string.lab_usb_body),
     TIMELAPSES(R.string.lab_timelapse_title, R.string.lab_timelapse_body),
+    SPOOL_TAG(R.string.lab_spool_title, R.string.lab_spool_body),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
