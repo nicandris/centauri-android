@@ -31,6 +31,20 @@ class MonitorTrackerTest {
     }
 
     @Test
+    fun switchingProgressOrTheTimeChipOffRepostsAtTheNextUpdate() {
+        var on = Notice.entries.toSet()
+        var chip = true
+        val t = MonitorTracker({ on }, timeChip = { chip })
+        t.next(st(PrintState.PRINTING), true)
+        assertFalse(t.next(st(PrintState.PRINTING), true).repost)
+        on = on - Notice.PROGRESS
+        assertTrue(t.next(st(PrintState.PRINTING), true).repost)
+        chip = false
+        assertTrue(t.next(st(PrintState.PRINTING), true).repost)
+        assertFalse(t.next(st(PrintState.PRINTING), true).repost)
+    }
+
+    @Test
     fun alertsOnTransitionsAndStopsOnceIdle() {
         val t = MonitorTracker()
         t.next(st(PrintState.PRINTING), true)

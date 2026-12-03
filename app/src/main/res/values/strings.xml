@@ -79,6 +79,7 @@
     <string name="progress_percent" translatable="false">%1$d%%</string>
     <string name="print_progress">Print progress</string>
     <string name="layer_left">Layer %1$d of %2$d · %3$s left</string>
+    <string name="layer_of">Layer %1$d of %2$d</string>
     <string name="running_at_speed">Running at %1$d%% speed</string>
     <string name="pause">Pause</string>
     <string name="resume">Resume</string>
@@ -88,6 +89,7 @@
     <string name="pause_body">%1$s pauses where it is. You can resume it later.</string>
     <string name="stop_title">Stop print?</string>
     <string name="stop_body">%1$s is cancelled and can\'t be resumed.</string>
+    <string name="stop_body_unnamed">The print is cancelled and can\'t be resumed.</string>
     <string name="stop_confirm">Stop print</string>
     <string name="nozzle">Nozzle</string>
     <string name="bed">Bed</string>
@@ -218,6 +220,7 @@
     <string name="file_delete">Delete</string>
     <string name="file_delete_title">Delete %1$s?</string>
     <string name="file_delete_body">The file is removed from the printer\'s storage.</string>
+    <string name="file_delete_printing">The file being printed can\'t be deleted.</string>
     <string name="history_print_again">Print again</string>
     <string name="history_delete">Delete</string>
     <string name="history_delete_title">Remove %1$s from history?</string>
@@ -353,6 +356,7 @@
     <string name="find_same">The printer answered at the same address; reconnecting</string>
     <!-- Status heroes (UX 3.1) -->
     <string name="paused_at">Paused at layer %1$d of %2$d · %3$s left when resumed</string>
+    <string name="paused_at_layer">Paused at layer %1$d of %2$d</string>
     <string name="todo_runout">Load filament, then resume on the printer.</string>
     <string name="todo_jam">Clear the jam at the extruder, then resume on the printer.</string>
     <string name="todo_detached">Stop the print, clear the plate and start again.</string>
@@ -427,6 +431,10 @@
         <item quantity="one">Delete %d file?</item>
         <item quantity="other">Delete %d files?</item>
     </plurals>
+    <plurals name="and_more">
+        <item quantity="one">and %d more</item>
+        <item quantity="other">and %d more</item>
+    </plurals>
     <string name="file_select">select</string>
     <string name="selection_clear">Clear selection</string>
     <string name="storage_printer">Printer</string>
@@ -446,7 +454,7 @@
     <string name="spool_max_temp">Nozzle max °C</string>
     <string name="spool_grams">%1$d g</string>
     <string name="spool_hold">Hold a blank NTAG213, 215 or 216 tag to the back of the phone.</string>
-    <string name="spool_written">Written. Hold another tag to write the same again.</string>
+    <string name="spool_written">Tag %1$d written. Hold another tag to write the same again.</string>
     <string name="spool_failed">Couldn\'t write that tag. Hold it still until it beeps; locked tags can\'t be rewritten.</string>
     <string name="spool_fix">Check the color (6 hex digits) and the temperatures (150–400 °C, min up to max).</string>
     <string name="spool_no_nfc">This phone has no NFC.</string>
@@ -473,6 +481,7 @@
     <string name="preset_deleted">Deleted %1$s</string>
     <string name="undo">Undo</string>
     <string name="preset_clash">This print uses %1$s. Applying %2$s temperatures now can ruin it.</string>
+    <string name="heater_off_mid_print">A print is running. Switching a heater off now will ruin it.</string>
     <string name="lab_feedback">Tried it? Tell us</string>
     <string name="about_source">Source code</string>
     <string name="about_report">Report a problem</string>

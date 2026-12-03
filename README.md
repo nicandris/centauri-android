@@ -19,11 +19,13 @@ Screenshots are from the built-in demo mode, so you can try the app without a pr
 - **Status and camera**: progress, finish time, layer, temperatures, live view and fullscreen, chamber light
 - **Pause, resume and stop**, with confirmation
 - **Control**: nozzle and bed targets, speed modes, fans, presets, homing, moving the axes
-- **Files**: search, sort, thumbnails; start a print (plate side, auto-leveling, timelapse, Canvas tray); delete
-- **History** (beside Files, under one Prints tab): how each print ended and why one failed; print again, remove entries
+- **Prints**: Files and History under one tab
+  - Files: search, sort, thumbnails; start a print (plate side, auto-leveling, timelapse, Canvas tray); delete
+  - History: how each print ended and why one failed; print again, remove entries
 - **Canvas**: each tray's filament and colour, which one is feeding, which tray a print uses
-- **Notifications**: progress with Pause/Resume and Stop, alerts with a camera photo, a first-layer
-  snapshot, a reminder before the end, lost contact
+- **Notifications**: progress with Pause/Resume and Stop; alerts with a camera photo and a Camera
+  button (Pause on errors, the empty Canvas tray on a runout); a first-layer snapshot; a reminder
+  before the end; lost contact
 - **Widgets**, a chamber light tile, launcher shortcuts, an alarm for when a print ends
 - **Printer details**: rename, firmware, free space, network, printer clock
 - **Demo mode**: try it without a printer
@@ -55,43 +57,46 @@ nothing leaves your network.
 
 ## Build
 
+Needs JDK 21 and the Android SDK (platform 37.2).
+
 ```sh
-./gradlew assembleDebug            # app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest lintDebug
-./gradlew createDebugUnitTestCoverageReport   # app/build/reports/coverage/test/debug/index.html
-./gradlew verifyDebugUnitTestCoverage         # fails below 100% of lines outside the Compose screens (CI runs it)
+./gradlew assembleDebug                       # app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest lintDebug         # unit tests (JVM + Robolectric) and lint
+./gradlew verifyDebugUnitTestCoverage         # CI's 100% line gate (Compose screen files excluded)
+./gradlew assembleRelease -PnoUpdateCheck     # no GitHub update check, for F-Droid
 ```
 
-Requires JDK 17 or newer and the Android SDK (platform 37). Unit tests run on the JVM, with
-Robolectric where they need the Android framework; they cover all non-UI code.
+Release builds are unsigned unless an untracked `keystore.properties` provides `storeFile`,
+`storePassword`, `keyAlias` and `keyPassword`.
 
-Dependencies are checked against `gradle/verification-metadata.xml`: PGP signatures where the
-artifact is signed (keys in `gradle/verification-keyring.keys`), SHA-256 otherwise. After changing a
-dependency, regenerate both:
+**Dependency verification.** Dependencies are checked against `gradle/verification-metadata.xml`
+(PGP where signed, SHA-256 otherwise). After changing one, including on a Dependabot PR, regenerate
+and commit the result:
 
 ```sh
 ./gradlew --write-verification-metadata pgp,sha256 --export-keys testDebugUnitTest lintDebug assembleDebug assembleRelease
-rm gradle/verification-keyring.gpg   # the .keys file is the one kept in git
+rm gradle/verification-keyring.gpg   # keep only the .keys file
 ```
 
-Key servers are off in the metadata, so builds only use the committed keyring. For a dependency
-signed with a key that isn't in it yet, set `<key-servers enabled="true"/>` for the regeneration
-run and switch it back afterwards. Dependabot's Gradle PRs don't update these files: check the PR branch out, run
-the command above, and push the result before merging, or CI fails verification.
-
-Release builds are unsigned unless a `keystore.properties` file (not tracked) provides
-`storeFile`, `storePassword`, `keyAlias` and `keyPassword`.
+Key servers are off, so a new signing key needs `<key-servers enabled="true"/>` for that one run.
+Robolectric's own runtime jars are downloaded outside this check.
 
 ## Release
 
-`main` always holds the next unreleased version.
+`main` always holds the next unreleased version, and a merge is released only when it ships notes:
 
-1. In the PR, write `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` for `main`'s
-   `versionCode` (release notes and F-Droid; without it the release gets generated notes).
-2. Merge. CI tests, builds and signs the APK, publishes it as the `v<versionName>` release and tag
-   (once F-Droid and IzzyOnDroid list the app, they pick the tag up from there), then commits the
-   next patch version to `main` with `[skip ci]`. For a minor or major release, bump
-   `versionName` in the PR instead.
+1. In the PR, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` for `main`'s
+   `versionCode`. No notes, no release (docs, CI and dependency bumps wait for the next one).
+2. Merge. The workflow tests and builds unsigned, signs in a separate job that runs no build code,
+   publishes `v<versionName>`, then pushes the next patch version to `main` with `[skip ci]`. For a
+   minor or major release, bump `versionName` in the PR.
+3. Let it finish before merging the next PR with notes.
+
+Repository settings this relies on (GitHub, not code):
+
+- **Environment `release`**: required reviewers, `main` only, and the `KEYSTORE_*`/`KEY_*` secrets.
+- **Protected `main`** (optional): store a token on the ruleset's bypass list as `BUMP_TOKEN` in the
+  `release` environment; the bump push uses it. Then require a PR and the `CI / build` check.
 
 ## How it works
 

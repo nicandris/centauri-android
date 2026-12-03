@@ -45,8 +45,13 @@ fun PrinterLink.apply(p: Preset): Boolean {
 
 /** Filament families a preset or file can name; the more specific first, so "PCTG" isn't read as "PC". */
 private val MATERIALS = listOf("PETG", "PCTG", "PLA", "ABS", "ASA", "TPU", "PC", "PA")
+    // As a word of its own ("PLA+", "PA6-CF"), not letters inside another: "Spare" is no PA preset.
+    .map { it to Regex("(?<![A-Za-z])$it(?![A-Za-z])", RegexOption.IGNORE_CASE) }
 
-private fun material(name: String) = MATERIALS.firstOrNull { name.contains(it, ignoreCase = true) }
+private fun material(name: String) = MATERIALS.firstOrNull { it.second.containsMatchIn(name) }?.first
+
+/** Mid-print, whether [p] switches the nozzle or the bed off ("Cool down"): that ruins the print whatever the filament. */
+fun presetCoolsPrint(p: Preset, st: Status?): Boolean = st != null && !st.idle && (p.nozzle == 0 || p.bed == 0)
 
 /**
  * Mid-print, the job's filament when [p] is a preset for another one (ABS temps on a PLA print);

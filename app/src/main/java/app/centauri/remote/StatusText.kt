@@ -47,6 +47,25 @@ fun whatToDo(reason: Int?): Int = when (reason) {
     else -> R.string.todo_generic
 }
 
+/**
+ * What the camera says over a kept frame, or in place of one: a still picture must not pass for a live
+ * one. Null while it is live, still loading, or paused on purpose. [failing]: the stream keeps dropping.
+ */
+@StringRes
+fun cameraNote(connected: Boolean, paused: Boolean, @StringRes problem: Int?, failing: Boolean): Int? = when {
+    !paused && !connected -> R.string.conn_reconnecting
+    problem != null -> problem
+    !paused && failing -> R.string.camera_stream_failed
+    else -> null
+}
+
+/** Seconds left on the job's estimate; null while there is none yet (checking, heating) or it has been overrun. */
+fun remainingS(p: PrintInfo): Int? = (p.totalS - p.elapsedS).takeIf { p.totalS > 0 && it > 0 }
+
+/** The Stop confirmation's text: an error can blank the job's name, and it then speaks of "the print". */
+@StringRes
+fun stopBody(job: String): Int = if (job.isEmpty()) R.string.stop_body_unnamed else R.string.stop_body
+
 /** Below this much time left, the finish is said as a duration ("in 42m") rather than a clock time. */
 const val RELATIVE_ETA_S = 3600
 

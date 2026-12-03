@@ -26,6 +26,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 fun image(w: Int, h: Int, format: Bitmap.CompressFormat = Bitmap.CompressFormat.PNG): ByteArray =
     ByteArrayOutputStream().also { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).compress(format, 80, it) }.toByteArray()
@@ -92,6 +93,46 @@ class HttpTest {
         assertNull(decodeScaled("junk".toByteArray(), 100))
         // A long thin image is downsampled on its longer side, not decoded at full size.
         assertEquals(128, decodeScaled(image(4096, 16), 100)!!.width) // 4096 / 32; was decoded at full width
+    }
+
+    @Test
+    fun aFetchThatOutlastsItsDeadlineFails() {
+        // Well inside the read timeout: only the deadline for the whole call ends this one.
+        server.enqueue(MockResponse.Builder().headersDelay(2, TimeUnit.SECONDS).body("late").build())
+        runBlocking {
+            try {
+                http.fetchBytes(server.url("/slow").toString(), deadlineMs = 200)
+                fail("expected an IOException")
+            } catch (_: IOException) {
+            }
+        }
+    }
+
+    /** [jpeg] with the size in its frame header replaced: what a stream can claim in a few bytes. */
+    private fun claiming(jpeg: ByteArray, w: Int, h: Int): ByteArray {
+        val out = jpeg.copyOf()
+        fun at(i: Int) = out[i].toInt() and 0xFF
+        var i = 2 // past SOI; every segment up to the frame header is FF, marker, two length bytes, data
+        while (at(i + 1) !in 0xC0..0xC2) i += 2 + (at(i + 2) shl 8 or at(i + 3))
+        // Frame header: length (2), precision (1), height (2), width (2).
+        out[i + 5] = (h shr 8).toByte(); out[i + 6] = h.toByte()
+        out[i + 7] = (w shr 8).toByte(); out[i + 8] = w.toByte()
+        return out
+    }
+
+    @Test
+    fun anImageClaimingAbsurdDimensionsIsNotDecoded() {
+        val huge = claiming(image(32, 24, Bitmap.CompressFormat.JPEG), 20_000, 20_000)
+        assertNull(decodeScaled(huge, 100))
+        assertNull(decodeBounded(huge, 1920, Bitmap.Config.RGB_565))
+    }
+
+    @Test
+    fun anOversizedCameraFrameIsDownsampledWhileDecoding() {
+        server.enqueue(MockResponse.Builder().body(Buffer().write(image(3840, 16, Bitmap.CompressFormat.JPEG))).build())
+        val frame = runBlocking { withTimeout(5_000) { mjpegFrames(http, server.url("/video").toString()).first() } }
+        assertEquals(1920, frame.width) // 3840 / 2; was decoded at whatever size the stream sent
+        assertEquals(Bitmap.Config.RGB_565, frame.config)
     }
 
     @Test

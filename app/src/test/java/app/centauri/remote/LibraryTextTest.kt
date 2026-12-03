@@ -46,6 +46,55 @@ class LibraryTextTest {
     }
 
     @Test
+    fun aJobBegunBeforeTheClockWasSetHasNoDuration() {
+        val e = entry("/local/a.gcode", Outcome.DONE)
+        assertEquals(3600, e.durationS)
+        assertEquals(600, e.copy(begin = 120, end = 720).durationS) // both from before the clock was set: the span is real
+        assertNull(e.copy(begin = 120, end = 1_760_000_000).durationS) // would read "488888h 53m"
+        assertNull(e.copy(end = e.begin - 5).durationS)
+        assertEquals(Int.MAX_VALUE, e.copy(begin = 1_000_000_000, end = 9_000_000_000).durationS)
+        assertEquals("Mon", historyLine(res, e, "Mon", null))
+        // And it stays out of the totals.
+        assertEquals(3600L, historyTotals(listOf(e, e.copy(begin = 120, end = 1_760_000_000))) { null }.seconds)
+    }
+
+    @Test
+    fun aDeleteNamesWhatGoes() {
+        val pla = "/local/ECC_0.4_benchy_Elegoo PLA+ _0.2_1h2m.gcode"
+        val petg = "/local/ECC_0.4_benchy_Elegoo Rapid PETG _0.2_1h9m.gcode"
+        // Two slices of one model are told apart by their profile.
+        assertEquals("benchy · Elegoo PLA+ · 0.2 mm · 1h2m\nbenchy · Elegoo Rapid PETG · 0.2 mm · 1h9m", deleteList(res, listOf(pla, petg)))
+        assertEquals("a", deleteList(res, listOf("/local/a.gcode")))
+        val many = ('a'..'h').map { "/local/$it.gcode" }
+        assertEquals("a\nb\nc\nd\ne\nand 3 more", deleteList(res, many))
+        assertEquals("a\nb\nand 1 more", deleteList(res, many.take(3), max = 2))
+    }
+
+    @Test
+    fun theFileBeingPrintedIsRecognised() {
+        fun st(status: Int, file: String) = parseStatus(JSONObject().put("PrintInfo", JSONObject().put("Status", status).put("Filename", file)))
+        val printing = st(PrintState.PRINTING, "benchy.gcode") // the status may name the file without its folder
+        assertTrue(isPrinting("/local/benchy.gcode", printing))
+        assertTrue(isPrinting("/local/benchy.gcode", st(PrintState.PAUSED, "/local/benchy.gcode")))
+        assertFalse(isPrinting("/local/gear.gcode", printing))
+        assertFalse(isPrinting("/local/benchy.gcode", st(PrintState.COMPLETE, "benchy.gcode")))
+        assertFalse(isPrinting("/local/benchy.gcode", st(PrintState.PREHEATING, "")))
+        assertFalse(isPrinting("/local/benchy.gcode", null))
+    }
+
+    @Test
+    fun filesAndHistoryOnlyFollowWhatTheyRead() {
+        fun st(json: String) = parseStatus(JSONObject(json))
+        val a = st("""{"TempOfNozzle":200,"PrintInfo":{"Status":13,"Filename":"a.gcode","Progress":10}}""")
+        val hotter = st("""{"TempOfNozzle":215,"PrintInfo":{"Status":13,"Filename":"a.gcode","Progress":11}}""")
+        assertEquals(libraryKey(a), libraryKey(hotter)) // a temperature tick changes nothing for them
+        assertFalse(libraryKey(a) == libraryKey(st("""{"PrintInfo":{"Status":9,"Filename":"a.gcode"}}""")))
+        assertFalse(libraryKey(a) == libraryKey(st("""{"PrintInfo":{"Status":13,"Filename":"b.gcode"}}""")))
+        assertFalse(libraryKey(a) == libraryKey(st("""{"PlatFormType":1,"PrintInfo":{"Status":13,"Filename":"a.gcode"}}""")))
+        assertNull(libraryKey(null))
+    }
+
+    @Test
     fun filtersPickByOutcomeAndTimelapse() {
         val done = entry("/local/a.gcode", Outcome.DONE, timelapse = "http://p/v.mp4")
         val failed = entry("/local/b.gcode", Outcome.FAILED)
@@ -125,6 +174,20 @@ class LibraryTextTest {
         assertTrue(usbConnected(JSONObject("""{"UsbDiskStatus":1}""")))
         assertFalse(usbConnected(JSONObject("""{"UsbDiskStatus":0}""")))
         assertFalse(usbConnected(null))
+    }
+
+    @Test
+    fun aPrintStartsOnlyOnAnIdlePrinterAndOnlyAckZeroIsAccepted() {
+        fun status(code: Int) = parseStatus(JSONObject().put("PrintInfo", JSONObject().put("Status", code)))
+        assertEquals(R.string.blocked_offline, blockerFor(null))
+        assertEquals(R.string.blocked_busy, blockerFor(status(PrintState.PRINTING)))
+        assertEquals(R.string.blocked_busy, blockerFor(status(PrintState.PAUSED)))
+        assertNull(blockerFor(status(PrintState.IDLE)))
+        assertNull(blockerFor(status(PrintState.COMPLETE)))
+
+        assertNull(startRefusal(res, 0))
+        assertEquals("Printer refused to start (code 1)", startRefusal(res, 1))
+        assertEquals("Printer refused to start (code -1)", startRefusal(res, -1)) // a reply without an Ack
     }
 
     @Test

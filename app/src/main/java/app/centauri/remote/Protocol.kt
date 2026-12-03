@@ -168,15 +168,23 @@ enum class SortBy { NEWEST, OLDEST, NAME }
 data class ListOrder(val by: SortBy = SortBy.NEWEST, val unknownFirst: Boolean = true)
 
 /** The [items] whose job name contains [query] (any case), in [order]; by name ignores dates. */
-fun <T> arrange(items: List<T>, order: ListOrder, query: String, time: (T) -> Long, path: (T) -> String): List<T> {
+fun <T> arrange(
+    items: List<T>, order: ListOrder, query: String, time: (T) -> Long, path: (T) -> String,
+    locale: java.util.Locale = java.util.Locale.getDefault(),
+): List<T> {
     val q = query.trim()
-    val shown = if (q.isEmpty()) items else items.filter { jobName(path(it)).title.contains(q, ignoreCase = true) }
+    // Parsed once per item, not once per comparison.
+    val titles = HashMap<T, String>()
+    fun title(item: T) = titles.getOrPut(item) { jobName(path(item)).title }
+    val shown = if (q.isEmpty()) items else items.filter { title(it).contains(q, ignoreCase = true) }
     val unknown = compareBy<T> { clockUnset(time(it)) != order.unknownFirst }
+    // By name: the language's own alphabet (accented letters beside their plain ones).
+    val collator = java.text.Collator.getInstance(locale)
     return shown.sortedWith(
         when (order.by) {
             SortBy.NEWEST -> unknown.thenByDescending(time)
             SortBy.OLDEST -> unknown.thenBy(time)
-            SortBy.NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { jobName(path(it)).title }
+            SortBy.NAME -> Comparator<T> { a, b -> collator.compare(title(a), title(b)) }
         },
     )
 }
@@ -237,7 +245,9 @@ fun parseCanvas(data: JSONObject): Canvas {
             Tray(
                 canvasId = unit.optInt("canvas_id"), trayId = it.optInt("tray_id"), loaded = it.optInt("status") != 0, // 0 empty, 1 pre-loaded, 2 loaded (feeding)
                 type = it.text("filament_type"), name = it.text("filament_name"), brand = it.text("brand"),
-                color = it.optString("filament_color").removePrefix("#").takeIf { h -> h.length == 6 }?.toIntOrNull(16),
+                // Hex digits only: toIntOrNull alone would take a sign ("-1234f").
+                color = it.optString("filament_color").removePrefix("#")
+                    .takeIf { h -> h.length == 6 && h.all { c -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F' } }?.toIntOrNull(16),
             )
         }
     }
@@ -268,10 +278,12 @@ fun parseDiscovery(payload: String, source: InetAddress): Printer? {
 /**
  * The saved printer among discovery replies, matched by mainboard id: its address may have changed
  * (a new DHCP lease). Keeps the saved name if the reply has none; null when it didn't answer.
+ * The id is no secret, so a reply from the saved address wins over one from elsewhere claiming it.
  */
-fun relocated(saved: Printer, found: List<Printer>): Printer? =
-    found.firstOrNull { saved.mainboardId.isNotEmpty() && it.mainboardId == saved.mainboardId }
-        ?.let { it.copy(name = it.name.ifEmpty { saved.name }) }
+fun relocated(saved: Printer, found: List<Printer>): Printer? {
+    val same = found.filter { saved.mainboardId.isNotEmpty() && it.mainboardId == saved.mainboardId }
+    return (same.firstOrNull { it.ip == saved.ip } ?: same.firstOrNull())?.let { it.copy(name = it.name.ifEmpty { saved.name }) }
+}
 
 /** A management reply (delete, rename printer): Ack 0 and no per-item failures in ErrData. */
 fun ackOk(data: JSONObject) = data.optInt("Ack", -1) == 0 && (data.optJSONArray("ErrData")?.length() ?: 0) == 0
@@ -392,7 +404,7 @@ fun printerDetails(ctx: Context, a: JSONObject): List<Pair<String, String>> {
         R.string.detail_model to listOf(s("BrandName"), s("MachineName")).filter { it.isNotEmpty() }.joinToString(" "),
         R.string.detail_firmware to s("FirmwareVersion"),
         R.string.detail_protocol to s("ProtocolVersion"),
-        R.string.detail_build_volume to s("XYZsize").takeIf { it.isNotEmpty() }?.let { it.replace("x", " × ") + " mm" },
+        R.string.detail_build_volume to s("XYZsize").takeIf { it.isNotEmpty() }?.let { res.getString(R.string.jog_mm, it.replace("x", " × ")) },
         R.string.detail_network to s("NetworkStatus").let { if (it == "wlan") res.getString(R.string.detail_wifi) else it },
         R.string.detail_ip to s("MainboardIP"),
         R.string.detail_mac to s("MainboardMAC"),

@@ -75,6 +75,7 @@
     <string name="finishes_at">Klaar om %1$s</string>
     <string name="print_progress">Printvoortgang</string>
     <string name="layer_left">Laag %1$d van %2$d · nog %3$s</string>
+    <string name="layer_of">Laag %1$d van %2$d</string>
     <string name="running_at_speed">Draait op %1$d%% snelheid</string>
     <string name="pause">Pauzeren</string>
     <string name="resume">Hervatten</string>
@@ -84,6 +85,7 @@
     <string name="pause_body">%1$s pauzeert waar hij is. Je kunt later hervatten.</string>
     <string name="stop_title">Print stoppen?</string>
     <string name="stop_body">%1$s wordt geannuleerd en kan niet worden hervat.</string>
+    <string name="stop_body_unnamed">De print wordt geannuleerd en kan niet worden hervat.</string>
     <string name="stop_confirm">Print stoppen</string>
     <string name="nozzle">Nozzle</string>
     <string name="bed">Bed</string>
@@ -207,6 +209,7 @@
     <string name="file_delete">Verwijderen</string>
     <string name="file_delete_title">%1$s verwijderen?</string>
     <string name="file_delete_body">Het bestand wordt van de opslag van de printer verwijderd.</string>
+    <string name="file_delete_printing">Het bestand dat wordt geprint kan niet worden verwijderd.</string>
     <string name="history_print_again">Opnieuw printen</string>
     <string name="history_delete">Verwijderen</string>
     <string name="history_delete_title">%1$s uit de geschiedenis verwijderen?</string>
@@ -336,6 +339,7 @@
     <string name="find_same">De printer antwoordt op hetzelfde adres; opnieuw verbinden</string>
     <!-- Status heroes (UX 3.1) -->
     <string name="paused_at">Gepauzeerd op laag %1$d van %2$d · nog %3$s na hervatten</string>
+    <string name="paused_at_layer">Gepauzeerd op laag %1$d van %2$d</string>
     <string name="todo_runout">Laad filament en hervat daarna op de printer.</string>
     <string name="todo_jam">Verhelp de verstopping bij de extruder en hervat daarna op de printer.</string>
     <string name="todo_detached">Stop de print, maak de plaat leeg en begin opnieuw.</string>
@@ -408,6 +412,10 @@
         <item quantity="one">%d bestand verwijderen?</item>
         <item quantity="other">%d bestanden verwijderen?</item>
     </plurals>
+    <plurals name="and_more">
+        <item quantity="one">en nog %d</item>
+        <item quantity="other">en nog %d</item>
+    </plurals>
     <string name="file_select">selecteren</string>
     <string name="selection_clear">Selectie wissen</string>
     <string name="storage_printer">Printer</string>
@@ -427,7 +435,7 @@
     <string name="spool_max_temp">Nozzle max °C</string>
     <string name="spool_grams">%1$d g</string>
     <string name="spool_hold">Houd een lege NTAG213-, 215- of 216-tag tegen de achterkant van de telefoon.</string>
-    <string name="spool_written">Geschreven. Houd een volgende tag ertegen om hetzelfde nog eens te schrijven.</string>
+    <string name="spool_written">Tag %1$d geschreven. Houd een volgende tag ertegen om hetzelfde nog eens te schrijven.</string>
     <string name="spool_failed">Kon die tag niet schrijven. Houd hem stil tot de piep; vergrendelde tags kunnen niet opnieuw worden beschreven.</string>
     <string name="spool_fix">Controleer de kleur (6 hexcijfers) en de temperaturen (150–400 °C, min niet boven max).</string>
     <string name="spool_no_nfc">Deze telefoon heeft geen NFC.</string>
@@ -454,6 +462,7 @@
     <string name="preset_deleted">%1$s verwijderd</string>
     <string name="undo">Ongedaan maken</string>
     <string name="preset_clash">Deze print gebruikt %1$s. Nu de temperaturen van %2$s toepassen kan de print verpesten.</string>
+    <string name="heater_off_mid_print">Er loopt een print. Nu een verwarming uitzetten verpest de print.</string>
     <string name="lab_feedback">Geprobeerd? Laat het ons weten</string>
     <string name="about_source">Broncode</string>
     <string name="about_report">Een probleem melden</string>

@@ -1,0 +1,7 @@
+- Version 1.0
+- Camera: says so when the stream stops, instead of freezing on the last frame
+- Rotating, folding, switching tabs or a short reconnect keeps dialogs, the camera, search and scroll position
+- Notifications: reliable with the screen off; a dismissed alert stays dismissed; "minutes left" goes once it no longer applies
+- Spool tags: only NTAG213/215/216 tags are written, after checking the tag
+- A printer that moved address is saved only after it confirms who it is; other apps can't trigger Stop
+- Many smaller fixes: finish time, bulk delete, history durations, larger touch targets

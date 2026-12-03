@@ -5,6 +5,7 @@ import android.net.LinkAddress
 import android.net.LinkProperties
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -57,8 +58,11 @@ class DiscoveryTest {
     fun cancellingStopsTheSearch() = runBlocking {
         val search = async { discover(listOf("127.0.0.1")) }
         delay(300)
-        search.cancel()
+        val started = System.nanoTime()
+        search.cancelAndJoin()
         assertTrue(search.isCancelled)
+        // The loop looks for cancellation every 250 ms; a search that ignored it would run out its 4 s window.
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000)
     }
 
     @Test
@@ -83,5 +87,19 @@ class DiscoveryTest {
         ))
         shadowOf(cm).setLinkProperties(cm.activeNetwork, lp)
         assertEquals(listOf("192.168.178.255", "255.255.255.255"), broadcastTargets(RuntimeEnvironment.getApplication()))
+    }
+
+    @Test
+    fun aLongReplyIsReadWhole() {
+        val printer = DatagramSocket(0, InetAddress.getLoopbackAddress())
+        val name = "x".repeat(6_000) // longer than the 4 KiB a reply used to be cut at
+        thread {
+            val buf = ByteArray(64)
+            val probe = DatagramPacket(buf, buf.size).also(printer::receive)
+            val reply = """{"Id":"c1","Data":{"Name":"$name","MainboardID":"m1"}}""".toByteArray()
+            printer.send(DatagramPacket(reply, reply.size, probe.socketAddress))
+        }
+        val found = printer.use { runBlocking { discover(listOf("127.0.0.1"), untilFirst = true, port = printer.localPort) } }
+        assertEquals(listOf(name), found.map { it.name })
     }
 }

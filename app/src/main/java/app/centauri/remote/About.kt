@@ -100,7 +100,7 @@ fun AboutScreen(firmware: String, onBack: () -> Unit) {
             LinkRow(R.string.about_source, stringResource(R.string.about_source_body)) { open(REPO_URL) }
             LinkRow(R.string.about_report, stringResource(R.string.about_report_body)) { open(issueUrl("", firmware, version)) }
             LinkRow(R.string.about_whats_new, stringResource(R.string.about_whats_new_body)) { open(RELEASES_URL) }
-            UpdateRow(version, open)
+            if (BuildConfig.UPDATE_CHECK) UpdateRow(version, open)
             ListItem(
                 headlineContent = { Text(stringResource(R.string.about_privacy)) },
                 supportingContent = { Text(stringResource(R.string.about_privacy_body)) },

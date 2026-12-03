@@ -19,9 +19,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import okhttp3.OkHttpClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -83,6 +85,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -92,7 +95,8 @@ import kotlin.math.roundToInt
 /** Which settings dialog is open. */
 private sealed interface SettingsDialog {
     data class Temperature(
-        val label: Int, val current: Int, val actual: Double, val max: Int, val nozzle: Boolean, val set: (Int) -> Boolean,
+        val label: Int, val current: Int, val actual: Double, val max: Int, val nozzle: Boolean, val printing: Boolean,
+        val set: (Int) -> Boolean,
     ) : SettingsDialog
     data class Speed(val current: Int) : SettingsDialog
     data object Home : SettingsDialog
@@ -113,6 +117,8 @@ fun SettingsScreen(
     onLabs: () -> Unit, onAbout: () -> Unit, notificationsFirst: Boolean = false,
 ) {
     var notificationsOpen by rememberSaveable { mutableStateOf(notificationsFirst) }
+    // Also when asked for while Settings is already open (the snackbar's action after a denied permission).
+    LaunchedEffect(notificationsFirst) { if (notificationsFirst) notificationsOpen = true }
     if (notificationsOpen) return NotificationSettingsScreen(notify, onBack = { notificationsOpen = false })
     BackHandler(onBack = onBack)
     val ctx = LocalContext.current
@@ -155,7 +161,8 @@ fun SettingsScreen(
             val attrs by c.attributes.collectAsStateWithLifecycle()
             val clock by c.clock.collectAsStateWithLifecycle()
             val clockLabel = stringResource(R.string.detail_clock)
-            val details = remember(attrs) { attrs?.let { printerDetails(ctx, it) }.orEmpty() } +
+            // Keyed on the configuration too: a language switch here doesn't recreate the Activity, and the labels must follow.
+            val details = remember(attrs, LocalConfiguration.current) { attrs?.let { printerDetails(ctx, it) }.orEmpty() } +
                 listOfNotNull(clock?.let { clockLabel to printerClock(ctx, it) })
             if (details.isNotEmpty() || logo != null) {
                 Section(R.string.section_details)
@@ -194,7 +201,7 @@ fun SettingsScreen(
             )
             LanguageRow()
             val updateCheck by Hub.updateCheck.collectAsStateWithLifecycle()
-            SwitchRow(
+            if (BuildConfig.UPDATE_CHECK) SwitchRow(
                 stringResource(R.string.update_auto_title), stringResource(R.string.update_auto_body), updateCheck,
                 onChange = Hub::setUpdateCheck,
             )
@@ -333,14 +340,16 @@ fun ControlScreen(
             modifier = Modifier.clickable(enabled = st.idle) { dialog = SettingsDialog.Jog },
         )
     }
-    SettingsDialogs(c, st, presets, dialog, onSavePreset) { dialog = null }
+    // A temperature dialog is rebuilt from the status of the moment, so its "Now … °C" keeps up; what was typed is its own state.
+    val shown = (dialog as? SettingsDialog.Temperature)?.let { d -> st?.let { if (d.nozzle) nozzleDialog(c, it) else bedDialog(c, it) } } ?: dialog
+    SettingsDialogs(c, st, presets, shown, onSavePreset) { dialog = null }
 }
 
 private fun nozzleDialog(c: PrinterLink, st: Status) =
-    SettingsDialog.Temperature(R.string.nozzle_target, st.nozzleTarget.toInt(), st.nozzle, 320, nozzle = true, c::setNozzle)
+    SettingsDialog.Temperature(R.string.nozzle_target, st.nozzleTarget.toInt(), st.nozzle, 320, nozzle = true, printing = !st.idle, c::setNozzle)
 
 private fun bedDialog(c: PrinterLink, st: Status) =
-    SettingsDialog.Temperature(R.string.bed_target, st.bedTarget.toInt(), st.bed, 110, nozzle = false, c::setBed)
+    SettingsDialog.Temperature(R.string.bed_target, st.bedTarget.toInt(), st.bed, 110, nozzle = false, printing = !st.idle, c::setBed)
 
 /** The nozzle or bed target dialog, also opened by tapping a temperature on the Status screen. */
 @Composable
@@ -370,12 +379,15 @@ private fun SettingsDialogs(
         is SettingsDialog.ApplyPreset -> {
             // ABS temperatures on a running PLA print are a real foot-gun.
             val clash = presetClash(d.preset, st)
+            // So is "Cool down": heaters off mid-print, whatever the filament.
+            val cools = presetCoolsPrint(d.preset, st)
             ConfirmDialog(
                 title = stringResource(R.string.preset_apply_title, d.preset.name),
-                body = d.preset.summary(res) + clash?.let { "\n\n" + res.getString(R.string.preset_clash, it, d.preset.name) }.orEmpty(),
+                body = d.preset.summary(res) + clash?.let { "\n\n" + res.getString(R.string.preset_clash, it, d.preset.name) }.orEmpty() +
+                    if (cools) "\n\n" + res.getString(R.string.heater_off_mid_print) else "",
                 confirm = stringResource(R.string.preset_apply),
                 onConfirm = { command(c.apply(d.preset)) },
-                destructive = clash != null,
+                destructive = clash != null || cools,
                 onDismiss = onDismiss,
             )
         }
@@ -494,8 +506,23 @@ private fun NotificationSettingsScreen(notify: Boolean, onBack: () -> Unit) {
     val clockWarning by Hub.clockWarning.collectAsStateWithLifecycle()
     val timeChip by Hub.timeChip.collectAsStateWithLifecycle()
     var remindMenu by remember { mutableStateOf(false) }
+    val activity = LocalActivity.current
+    // The user was sent to the system's page for the permission; once back with it, the switch goes on.
+    var sentToSystem by rememberSaveable { mutableStateOf(false) }
     // Turning notifications on is the moment to ask for the permission; a "no" keeps them off.
-    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Hub.setNotifications(it) }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        Hub.setNotifications(granted)
+        // Refused with no rationale to show: the system has stopped showing its dialog (two refusals) and answers
+        // by itself, so the switch would silently stay off. Only the system's own page can allow them now.
+        if (!granted && activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == false) {
+            sentToSystem = true
+            openNotificationSettings(ctx)
+        }
+    }
+    LifecycleResumeEffect(Unit) {
+        if (sentToSystem && !needsNotificationPermission(ctx)) { sentToSystem = false; Hub.setNotifications(true) }
+        onPauseOrDispose {}
+    }
     val setNotify = { on: Boolean ->
         if (on && needsNotificationPermission(ctx)) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         else Hub.setNotifications(on)
@@ -666,6 +693,11 @@ private fun TempDialog(d: SettingsDialog.Temperature, onDismiss: () -> Unit) {
                     )
                     FilledTonalIconButton(onClick = { step(5) }, Modifier.semantics { contentDescription = up }) { Text("+5") }
                 }
+                // "Off" (or a typed 0) while a print runs ends it: say so before Set.
+                if (d.printing && value == 0) Text(
+                    stringResource(R.string.heater_off_mid_print), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     builtInPresets(res).forEach { p ->
                         val t = (if (d.nozzle) p.nozzle else p.bed) ?: return@forEach
@@ -678,7 +710,11 @@ private fun TempDialog(d: SettingsDialog.Temperature, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = value != null, onClick = { value?.let(d.set); onDismiss() }) { Text(stringResource(R.string.set)) }
+            TextButton(
+                enabled = value != null, onClick = { value?.let(d.set); onDismiss() },
+                colors = if (d.printing && value == 0) ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                else ButtonDefaults.textButtonColors(),
+            ) { Text(stringResource(R.string.set)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
@@ -694,7 +730,7 @@ private fun SpeedDialog(current: Int, set: (Int) -> Unit, onDismiss: () -> Unit)
             Column {
                 SPEED_PRESETS.forEach { (pct, label) ->
                     Row(
-                        Modifier.fillMaxWidth()
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             .selectable(selected = current == pct, role = Role.RadioButton) { set(pct); onDismiss() }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -762,12 +798,14 @@ private fun JogDialog(jog: (String, Double) -> Unit, home: (String) -> Unit, idl
                         )
                     }
                 }
-                val pad = MaterialTheme.colorScheme.surfaceContainerHighest
+                // The dialog's own colour is the surface container in both palettes: a tint and an outline set the pads apart.
+                val pad = MaterialTheme.colorScheme.surfaceVariant
+                val edge = MaterialTheme.colorScheme.outlineVariant
                 Row(
                     Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(184.dp).clip(CircleShape).background(pad)) {
+                    Box(Modifier.size(184.dp).clip(CircleShape).background(pad).border(1.dp, edge, CircleShape)) {
                         arrow("Y", step, 90f, Modifier.align(Alignment.TopCenter))
                         arrow("X", step, 180f, Modifier.align(Alignment.CenterEnd))
                         arrow("Y", -step, 270f, Modifier.align(Alignment.BottomCenter))
@@ -777,7 +815,7 @@ private fun JogDialog(jog: (String, Double) -> Unit, home: (String) -> Unit, idl
                         ) { Icon(painterResource(R.drawable.ic_home), stringResource(R.string.home_all)) }
                     }
                     Column(
-                        Modifier.clip(CircleShape).background(pad).padding(vertical = 4.dp),
+                        Modifier.clip(CircleShape).background(pad).border(1.dp, edge, CircleShape).padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         arrow("Z", step, 90f, Modifier)

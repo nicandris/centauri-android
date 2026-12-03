@@ -65,8 +65,8 @@ Paused (2026-10-21).
 - [ ] **IzzyOnDroid** first (publishes the signed GitHub APKs): request on their Codeberg tracker.
 - [ ] **F-Droid**: fastlane metadata is done (en, nl, el). Left: the fdroiddata merge request,
   and possibly reproducible builds with the release key (`Binaries:` + `AllowedAPKSigningKeys:`)
-  so F-Droid ships our signed APK. Check that F-Droid's build server supports AGP 9.4 /
-  Gradle 9.8 / compileSdk 37.
+  so F-Droid ships our signed APK. Check that F-Droid's build server supports AGP 9.5 /
+  Gradle 9.9 / compileSdk 37.2. Build there with `-PnoUpdateCheck` (no GitHub update banner).
 - Release keystore: offline backup done (2026-10-21).
 
 ## Engineering
@@ -81,5 +81,8 @@ Paused (2026-10-21).
 - [ ] More languages: Spanish, German, Chinese and Japanese (English, Dutch and Greek so far).
   Last, once everything else here is done.
 
-Decided against: Compose UI and screenshot tests. Unit tests cover all non-UI code at 100% of
-lines (`./gradlew createDebugUnitTestCoverageReport`).
+Decided against: Compose UI and screenshot tests. Unit tests cover the code outside the Compose
+screen files at 100% of lines (`./gradlew createDebugUnitTestCoverageReport`).
+- [ ] Move the logic left in the screen files (`Change`, `cachedInfo` and the start flow in
+  `Library.kt`, the NFC write result in `SpoolTagSheet.kt`) into tested files and narrow the
+  coverage exclusions to composables.

@@ -36,11 +36,11 @@ sealed interface UpdateCheck {
 /**
  * Asks GitHub for the latest release: at start (unless switched off) and from "Check for updates". [http] is [Hub.http]: this
  * call goes to the internet, so it gets the default socket factory (the LAN one may pick a Wi-Fi without
- * internet), follows redirects and gives up quickly.
+ * internet), follows same-scheme redirects and gives up quickly.
  */
 suspend fun checkForUpdate(http: OkHttpClient, current: String, url: String): UpdateCheck {
     val internet = http.newBuilder().socketFactory(SocketFactory.getDefault())
-        .followRedirects(true).followSslRedirects(true)
+        .followRedirects(true).followSslRedirects(false) // GitHub's redirects stay on HTTPS; none may leave it
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
     val release = orNull { JSONObject(String(internet.fetchBytes(url, MAX_RELEASE_BYTES, "application/vnd.github+json"))) }
         ?: return UpdateCheck.Failed

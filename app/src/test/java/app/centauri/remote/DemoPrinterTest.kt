@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /** The simulated printer, on virtual time. */
@@ -58,6 +59,44 @@ class DemoPrinterTest {
         assertEquals(Outcome.STOPPED, stopped.first().outcome)
         assertEquals(0.0, d.status.value!!.nozzleTarget, 0.0)
         assertTrue(d.home("XYZ"))
+    }
+
+    @Test
+    fun lettingGoMidTransitionSettlesItInsteadOfFreezing() = runTest {
+        val d = demo()
+        assertTrue(d.pause())
+        d.stop() // the app went to the background before "Pausing" ended
+        d.start(); runCurrent()
+        assertEquals(PrintState.PAUSED, d.state)
+        assertTrue(d.resume())
+        advanceTimeBy(1_600)
+        assertEquals(PrintState.PRINTING, d.state)
+        // A start cut short lands on printing; a stop cut short still records the job.
+        d.play(DemoScenario.STARTING)
+        d.shutdown()
+        d.start(); runCurrent()
+        assertEquals(PrintState.PRINTING, d.state)
+        val before = d.history().size
+        assertTrue(d.stopPrint())
+        d.shutdown()
+        d.start(); runCurrent()
+        assertEquals(PrintState.STOPPED, d.state)
+        assertEquals(before + 1, d.history().size)
+    }
+
+    @Test
+    fun aDemoNotStartedYetOrAFileDeletedMeanwhileIsRefusedNotACrash() = runTest {
+        assertFalse(DemoPrinter(backgroundScope).stopPrint()) // no status before the first start()
+        val d = demo()
+        d.play(DemoScenario.IDLE)
+        assertEquals(1, d.startPrint("/local/gone.gcode", false, false, 0))
+        assertEquals(PrintState.IDLE, d.state)
+        try {
+            d.fileInfo("/local/gone.gcode")
+            fail("expected a PrinterException")
+        } catch (e: PrinterException) {
+            assertEquals(R.string.err_bad_reply, e.messageRes)
+        }
     }
 
     @Test

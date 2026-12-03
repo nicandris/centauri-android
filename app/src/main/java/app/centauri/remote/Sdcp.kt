@@ -41,6 +41,8 @@ private const val DISCOVERY_WINDOW_MS = 4_000L
 /** Wi-Fi power save often drops the first broadcast, so the probe goes out this many times across the window. */
 private const val DISCOVERY_BURSTS = 3
 private const val THUMBNAIL_PX = 256
+/** A thumbnail that failed this often (deleted file, not an image) won't load on the next poll either. */
+private const val THUMBNAIL_TRIES = 3
 
 /**
  * Where to send the discovery probe: each IPv4 link's directed broadcast (255.255.255.255 often
@@ -75,7 +77,7 @@ suspend fun discover(
                     // unresolvable or unreachable target; try the others
                 }
             }
-            val buf = ByteArray(4096)
+            val buf = ByteArray(64 * 1024) // any UDP reply fits; a cut-off one wouldn't parse and the printer would go unlisted
             val start = System.nanoTime()
             val deadline = start + windowMs * 1_000_000
             var bursts = 0
@@ -115,6 +117,7 @@ class SdcpClient(
     private val requestTimeoutMs: Long = 10_000L,
     private val statusPollMs: Long = STATUS_POLL_MS,
     private val videoOffGraceMs: Long = VIDEO_OFF_GRACE_MS,
+    private val minRetryMs: Long = MIN_RETRY_MS,
 ) : PrinterLink {
     private val confined = scope.coroutineContext[ContinuationInterceptor] ?: Dispatchers.Main.immediate
 
@@ -136,12 +139,15 @@ class SdcpClient(
     override val attributes: StateFlow<JSONObject?> = _attributes.asStateFlow()
     private val _clock = MutableStateFlow<Long?>(null)
     override val clock: StateFlow<Long?> = _clock.asStateFlow()
+    private val _identified = MutableStateFlow(false)
+    /** This address has spoken SDCP under the printer's mainboard id; [Hub.relocate] saves a new address only then. */
+    val identified: StateFlow<Boolean> = _identified.asStateFlow()
 
     private var ws: WebSocket? = null
     private var running = false
     private var users = 0
     private var poller: Job? = null
-    private var retryDelayMs = MIN_RETRY_MS
+    private var retryDelayMs = minRetryMs
     private val pending = HashMap<String, CompletableDeferred<JSONObject>>()
 
     private var thumbTask = ""
@@ -152,8 +158,12 @@ class SdcpClient(
     private var thumbAnswered = false
     /** When the unanswered lookup went out (0: none), so a poll doesn't send another while it's in flight. */
     private var thumbAskedAt = 0L
+    /** Failed downloads of this job's thumbnail on this connection; after [THUMBNAIL_TRIES] it is left alone. */
+    private var thumbTries = 0
 
     private var wantVideo = false
+    /** RequestID of the last video command: a late reply to an older one says nothing about the stream now. */
+    private var videoRequest = ""
     private var videoUsers = 0
     private var videoOff: Job? = null
 
@@ -184,7 +194,7 @@ class SdcpClient(
         // Give the printer its video slot back before the socket goes; OkHttp sends queued
         // messages before the close frame.
         videoOff?.cancel()
-        if (wantVideo) send(CMD_VIDEO, JSONObject().put("Enable", 0))
+        if (wantVideo) sendVideo(false)
         wantVideo = false
         videoUsers = 0
         _videoUrl.value = null
@@ -205,7 +215,11 @@ class SdcpClient(
         thumbTask = ""
         thumbAnswered = false
         thumbAskedAt = 0L
+        thumbTries = 0
         _thumbnail.value = null
+        // A later start() is a fresh session: no backoff left over, no history from before.
+        retryDelayMs = minRetryMs
+        lastHistory = null
     }
 
     private fun open() {
@@ -241,20 +255,21 @@ class SdcpClient(
 
     private fun opened() {
         _connected.value = true
-        retryDelayMs = MIN_RETRY_MS
+        retryDelayMs = minRetryMs
         send(CMD_ATTRIBUTES)
         send(CMD_STATUS)
         if (_status.value?.canvas == true) send(CMD_CANVAS) // the status reply alone wouldn't ask again
-        if (wantVideo) send(CMD_VIDEO, JSONObject().put("Enable", 1))
+        if (wantVideo) sendVideo(true)
         thumbAnswered = false
         thumbAskedAt = 0L
+        thumbTries = 0
         askThumbnail()
     }
 
     /** Retry now instead of waiting out the backoff. */
     override fun reconnect() {
         if (!running || connected.value) return
-        retryDelayMs = MIN_RETRY_MS
+        retryDelayMs = minRetryMs
         ws?.cancel()
         open()
     }
@@ -331,15 +346,16 @@ class SdcpClient(
     override suspend fun fileInfo(path: String): FileInfo =
         parseFileInfo(request(CMD_FILE_INFO, JSONObject().put("Url", path))).let { it.copy(thumbnail = onPrinter(it.thumbnail)) }
 
-    // The job ids the last full history answered for, and that answer.
+    // The job ids the last full history answered for, and that answer. Dropped when the print's state changes:
+    // a job's outcome, end and timelapse change under the same id.
     private var lastHistory: Pair<String, List<HistoryEntry>>? = null
 
-    override suspend fun history(cached: Boolean): List<HistoryEntry> {
-        val ids = request(CMD_HISTORY).optJSONArray("HistoryData") ?: return emptyList()
-        if (ids.length() == 0) return emptyList()
+    override suspend fun history(cached: Boolean): List<HistoryEntry> = withContext(confined) {
+        val ids = request(CMD_HISTORY).optJSONArray("HistoryData") ?: return@withContext emptyList<HistoryEntry>()
+        if (ids.length() == 0) return@withContext emptyList<HistoryEntry>()
         val key = ids.toString()
-        lastHistory?.takeIf { cached && it.first == key }?.let { return it.second }
-        return detailsOffMain(request(CMD_TASK_DETAILS, JSONObject().put("Id", ids))).also { lastHistory = key to it }
+        lastHistory?.takeIf { cached && it.first == key }?.let { return@withContext it.second }
+        detailsOffMain(request(CMD_TASK_DETAILS, JSONObject().put("Id", ids))).also { lastHistory = key to it }
     }
 
     override suspend fun taskDetails(taskId: String): HistoryEntry? =
@@ -396,7 +412,7 @@ class SdcpClient(
             if (!wantVideo) {
                 wantVideo = true
                 _videoUrl.value = null
-                send(CMD_VIDEO, JSONObject().put("Enable", 1))
+                sendVideo(true)
             }
         } else if (videoUsers > 0 && --videoUsers == 0) {
             videoOff = scope.launch {
@@ -404,9 +420,14 @@ class SdcpClient(
                 wantVideo = false
                 _videoUrl.value = null
                 _videoProblem.value = null
-                send(CMD_VIDEO, JSONObject().put("Enable", 0))
+                sendVideo(false)
             }
         }
+    }
+
+    private fun sendVideo(on: Boolean) {
+        videoRequest = newRequestId()
+        sendFrame(CMD_VIDEO, JSONObject().put("Enable", if (on) 1 else 0), videoRequest)
     }
 
     private fun handle(j: JSONObject) {
@@ -414,12 +435,15 @@ class SdcpClient(
         // Topics end in the mainboard id: ignore another printer that took over this address. A topic
         // without an id still counts, so firmware that leaves it out isn't shut out.
         if (topic.getOrNull(2)?.takeIf { it.isNotEmpty() }?.let { it != printer.mainboardId } == true) return
+        if (topic.getOrNull(2) == printer.mainboardId) _identified.value = true
         // Every message is stamped with the printer's own clock.
         if (j.has("TimeStamp")) _clock.value = j.optLong("TimeStamp")
         when (topic.getOrNull(1)) {
             "status" -> j.optJSONObject("Status")?.let { s ->
                 val st = parseStatus(s)
                 val hadCanvas = _status.value?.canvas == true
+                // The cached history shows jobs as they were: a job that started, ended or failed since is stale there.
+                if (st.print.status != _status.value?.print?.status || st.print.taskId != _status.value?.print?.taskId) lastHistory = null
                 _status.value = st
                 if (!st.canvas) _canvas.value = null
                 else if (!hadCanvas) send(CMD_CANVAS) // just attached, or the first status
@@ -428,6 +452,7 @@ class SdcpClient(
                     thumbTask = st.print.taskId
                     thumbAnswered = false
                     thumbAskedAt = 0L
+                    thumbTries = 0
                     thumbJob?.cancel()
                     _thumbnail.value = null
                     askThumbnail()
@@ -447,8 +472,8 @@ class SdcpClient(
                     ?: return run { pending.remove(id)?.completeExceptionally(PrinterException(R.string.err_bad_reply)) }
                 pending.remove(id)?.complete(data)
                 when (d.optInt("Cmd")) {
-                    // A late reply to "video off" must not resurrect the URL.
-                    CMD_VIDEO -> if (wantVideo) videoReply(data)
+                    // A late reply to "video off" must not resurrect the URL, nor answer the "on" sent after it.
+                    CMD_VIDEO -> if (wantVideo && id == videoRequest) videoReply(data)
                     CMD_CANVAS -> if (data.optInt("Ack") == 0 && _status.value?.canvas == true) _canvas.value = parseCanvas(data)
                     // History fetches use the same command; only our own lookup is for the thumbnail.
                     CMD_TASK_DETAILS -> if (id == thumbRequest) {
@@ -492,7 +517,8 @@ class SdcpClient(
             val bmp = orNull { withContext(Dispatchers.IO) { decodeScaled(http.fetchBytes(url), THUMBNAIL_PX) } }
             if (task != thumbTask) return@launch
             _thumbnail.value = bmp
-            if (bmp == null) thumbAnswered = false // the next poll looks it up again
+            // The next poll looks it up again, a few times: every poll of a long print would hammer the printer.
+            if (bmp == null && ++thumbTries < THUMBNAIL_TRIES) thumbAnswered = false
         }
     }
 }

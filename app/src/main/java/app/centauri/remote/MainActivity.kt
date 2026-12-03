@@ -79,6 +79,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -128,7 +129,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openIfAsked(i: Intent) {
-        destinationOf(i)?.let { open = OpenRequest(it, i.getStringExtra(EXTRA_FILE)) }
+        // The activity is exported: Stop and "Print again" are honoured only from the app's own intents.
+        trustedOpen(this, i)?.let { (to, file) -> open = OpenRequest(to, file) }
     }
 }
 
@@ -141,7 +143,7 @@ fun App(open: OpenRequest? = null) {
     val notify by Hub.notifications.collectAsStateWithLifecycle()
     val presets by Hub.presets.collectAsStateWithLifecycle()
     val version = appVersion()
-    LaunchedEffect(Unit) { Hub.checkForUpdateAtStart(version, LATEST_RELEASE_URL) }
+    if (BuildConfig.UPDATE_CHECK) LaunchedEffect(Unit) { Hub.checkForUpdateAtStart(version, LATEST_RELEASE_URL) }
     c?.let { MainScreen(it, Hub.http, notify, presets, onChangePrinter = Hub::forget, open = open) }
         ?: WelcomeScreen(onPick = Hub::pick, onDemo = Hub::startDemo)
 }
@@ -152,10 +154,13 @@ private fun openAppSettings(ctx: Context) = ctx.startActivity(
 )
 
 /** The system page for this app's notification channels (finished, paused, time left…). */
-fun openNotificationSettings(ctx: Context) = ctx.startActivity(
-    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-)
+fun openNotificationSettings(ctx: Context) {
+    createChannels(ctx) // that page lists them by name: renames them after a language change while the app ran
+    ctx.startActivity(
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+}
 
 /**
  * Asks for local-network access. After a permanent denial the system won't show the prompt
@@ -397,6 +402,8 @@ private fun Shell(
     val st by c.status.collectAsStateWithLifecycle()
     // The last status outlives the connection; screens that act on it get none while offline.
     val live = st.takeIf { connected }
+    // For Files and History: the same Status until something they read changes, so temperature ticks don't recompose their lists.
+    val library = remember(libraryKey(live)) { live }
     // Give a fresh connection a few seconds before calling the printer unreachable.
     val offline by produceState(false, c, connected) {
         value = false
@@ -415,8 +422,8 @@ private fun Shell(
     var notificationsFirst by rememberSaveable { mutableStateOf(false) }
     // The file a "Print again" shortcut asked to start again.
     var reprint by rememberSaveable { mutableStateOf<String?>(null) }
-    // The notification's Stop: the Status card asks to confirm.
-    var stopAsked by rememberSaveable { mutableStateOf(false) }
+    // The notification's Stop: the Status card asks to confirm. Not saved: restored a day later it would ask about another print.
+    var stopAsked by remember { mutableStateOf(false) }
     // A notification, widget, tile or launcher shortcut was tapped.
     LaunchedEffect(open) {
         when (open?.to) {
@@ -474,6 +481,9 @@ private fun Shell(
     }
 
     val toTabs = { screen = Screen.Tabs; notificationsFirst = false }
+    // Crossfade drops the tab it leaves; this keeps each tab's saved state (search, filter, scroll position)
+    // for when it comes back, from another tab or from Settings.
+    val tabStates = rememberSaveableStateHolder()
     Crossfade(screen to networkOk, label = "screen") { (shown, permitted) ->
         when {
             shown == Screen.Fullscreen -> Box {
@@ -554,7 +564,8 @@ private fun Shell(
                                 )
                             }
                         }
-                        Crossfade(shownTab, Modifier.weight(1f), label = "tab") { t ->
+                        // Same indentation as before the provider was added, to keep the tab list readable.
+                        Crossfade(shownTab, Modifier.weight(1f), label = "tab") { t -> tabStates.SaveableStateProvider(t.name) {
                             when (t) {
                                 Tab.Status -> StatusScreen(
                                     c, http, connected, offline, st, pad, videoPaused, { videoPaused = it },
@@ -564,12 +575,12 @@ private fun Shell(
                                 )
                                 Tab.Control -> ControlScreen(c, live, presets, pad, onSavePreset = Hub::savePreset, onDeletePreset = Hub::deletePreset)
                                 // A started print is what the user wants to watch next.
-                                Tab.Prints -> PrintsScreen(c, http, live, pad, wide, labs, history, { history = it }, onStarted = { tab = Tab.Status })
+                                Tab.Prints -> PrintsScreen(c, http, library, pad, wide, labs, history, { history = it }, onStarted = { tab = Tab.Status })
                                 Tab.SpoolTags -> Box(Modifier.fillMaxSize().padding(pad)) {
                                     SpoolTagForm(SpoolTag.of(0), PaddingValues(16.dp))
                                 }
                             }
-                        }
+                        } }
                     }
                 }
             }

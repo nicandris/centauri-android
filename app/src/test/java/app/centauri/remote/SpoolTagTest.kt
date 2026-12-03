@@ -31,15 +31,17 @@ class SpoolTagTest {
         assertEquals(SpoolTag.of(0, color = 0x2F6FB5), SpoolTag.forTray(tray("", "")))
     }
 
-    /** An NTAG213: 45 pages, WRITE sets one, READ answers four. */
-    private class FakeTag(val ignoreWrites: Boolean = false) {
-        val mem = ByteArray(45 * 4)
-        fun transceive(cmd: ByteArray): ByteArray {
-            val page = cmd[1].toInt()
-            return when (cmd[0]) {
-                0xA2.toByte() -> { if (!ignoreWrites) cmd.copyInto(mem, page * 4, 2, 6); byteArrayOf(0x0A) }
-                else -> ByteArray(16) { mem.getOrElse(page * 4 + it) { 0 } }
-            }
+    /** An NTAG213 unless told otherwise: 45 pages, GET_VERSION says which tag, WRITE sets one page, READ answers four. */
+    private class FakeTag(
+        val ignoreWrites: Boolean = false, val version: ByteArray? = byteArrayOf(0, 4, 4, 2, 1, 0, 0x0F, 3), pages: Int = 45,
+    ) {
+        val mem = ByteArray(pages * 4)
+        var writes = 0
+        fun transceive(cmd: ByteArray): ByteArray = when (cmd[0]) {
+            // A tag without GET_VERSION (plain Ultralight, NTAG203) doesn't answer it.
+            0x60.toByte() -> version ?: throw java.io.IOException("Transceive failed")
+            0xA2.toByte() -> { writes++; if (!ignoreWrites) cmd.copyInto(mem, cmd[1] * 4, 2, 6); byteArrayOf(0x0A) }
+            else -> ByteArray(16) { mem.getOrElse(cmd[1] * 4 + it) { 0 } }
         }
     }
 
@@ -51,5 +53,29 @@ class SpoolTagTest {
         assertArrayEquals(data, tag.mem.copyOfRange(64, 100))
         assertEquals(0, tag.mem.copyOfRange(100, 180).count { it != 0.toByte() })
         assertThrows(IllegalStateException::class.java) { writeSpoolTag(data, FakeTag(ignoreWrites = true)::transceive) }
+    }
+
+    @Test
+    fun onlyAnNtag213To216IsWrittenAndOnlyWithinItsUserMemory() {
+        val data = SpoolTag.of(0).encode()
+        // NTAG210 (20 pages: 16–19 are its configuration), Ultralight EV1 (product type 03), and a bare NAK.
+        val others = listOf(byteArrayOf(0, 4, 4, 1, 1, 0, 0x0B, 3), byteArrayOf(0, 4, 3, 1, 1, 0, 0x0F, 3), byteArrayOf(0))
+        for (version in others) {
+            val tag = FakeTag(version = version)
+            assertThrows(IllegalStateException::class.java) { writeSpoolTag(data, tag::transceive) }
+            assertEquals(0, tag.writes)
+        }
+        val silent = FakeTag(version = null)
+        assertThrows(java.io.IOException::class.java) { writeSpoolTag(data, silent::transceive) }
+        assertEquals(0, silent.writes)
+
+        // Pages 16–40 would run into the NTAG213's lock bytes at page 40; the NTAG216 has room.
+        val long = ByteArray(25 * 4) { 1 }
+        val small = FakeTag()
+        assertThrows(IllegalStateException::class.java) { writeSpoolTag(long, small::transceive) }
+        assertEquals(0, small.writes)
+        val big = FakeTag(version = byteArrayOf(0, 4, 4, 2, 1, 0, 0x13, 3), pages = 231)
+        writeSpoolTag(long, big::transceive)
+        assertArrayEquals(long, big.mem.copyOfRange(64, 164))
     }
 }

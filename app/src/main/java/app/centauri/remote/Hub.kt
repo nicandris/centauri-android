@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -90,7 +91,7 @@ object Hub {
     private val _update = MutableStateFlow<UpdateCheck.Available?>(null)
     /** A newer release the start-up check found and the user hasn't dismissed; null otherwise. */
     val update: StateFlow<UpdateCheck.Available?> = _update.asStateFlow()
-    /** The start-up check runs once per process, not on every rotation. */
+    /** The start-up check has run (or is running): once per process, not on every rotation. */
     internal var updateChecked = false
 
     private val _searching = MutableStateFlow(false)
@@ -104,10 +105,13 @@ object Hub {
     private lateinit var app: Application
     private lateinit var prefs: SharedPreferences
     private var nameSaver: Job? = null
+    /** Waits to save an address [relocate] found until the printer there has identified itself. */
+    private var addressSaver: Job? = null
 
     private fun use(c: PrinterLink?) {
         _client.value = c
         nameSaver?.cancel()
+        addressSaver?.cancel()
         // Saves the printer's own name, also after a rename on its touchscreen; the demo isn't saved.
         if (c is SdcpClient) nameSaver = scope.launch { c.name.collect(::rememberName) }
     }
@@ -124,8 +128,12 @@ object Hub {
         _clockWarning.value = prefs.getBoolean(KEY_CLOCK_WARNING, true)
         _timeChip.value = prefs.getBoolean(KEY_TIME_CHIP, true)
         _remindBefore.value = prefs.getInt(KEY_REMIND, DEFAULT_REMIND)
-        _notices.value = prefs.getStringSet(KEY_NOTICES, null)
-            ?.mapNotNull { n -> Notice.entries.firstOrNull { it.name == n } }?.toSet() ?: Notice.defaults
+        val on = prefs.getStringSet(KEY_NOTICES, null)
+        // A kind added since the choice was saved starts at its default, not off. Saved before this list was kept:
+        // every kind counts as known.
+        val known = prefs.getStringSet(KEY_NOTICES_KNOWN, null)
+        _notices.value = if (on == null) Notice.defaults
+            else Notice.entries.filter { it.name in on || (known != null && it.onByDefault && it.name !in known) }.toSet()
         _dynamicColor.value = prefs.getBoolean(KEY_DYNAMIC_COLOR, false)
         _spoolTab.value = prefs.getBoolean(KEY_SPOOL_TAB, false)
         _updateCheck.value = prefs.getBoolean(KEY_UPDATE_CHECK, true)
@@ -141,17 +149,32 @@ object Hub {
     }
 
     fun pick(p: Printer) {
-        prefs.edit {
-            putString(KEY_IP, p.ip); putString(KEY_NAME, p.name)
-            putString(KEY_ID, p.mainboardId); putString(KEY_CONN, p.connId)
-        }
+        save(p)
         _client.value?.shutdown()
         use(SdcpClient(http, p, scope))
     }
 
+    private fun save(p: Printer) = prefs.edit {
+        putString(KEY_IP, p.ip); putString(KEY_NAME, p.name)
+        putString(KEY_ID, p.mainboardId); putString(KEY_CONN, p.connId)
+    }
+
+    /**
+     * Connects to [p], an address nobody chose: a discovery reply is one unauthenticated UDP packet, whose
+     * id and even source address anyone on the network can make up. So it is used for this session only and
+     * saved once the printer there has answered over SDCP under the same mainboard id ([SdcpClient.identified]).
+     */
+    private fun adopt(p: Printer) {
+        _client.value?.shutdown()
+        val next = SdcpClient(http, p, scope)
+        use(next)
+        addressSaver = scope.launch { next.identified.first { it }; save(p) }
+    }
+
     /**
      * The saved printer stopped answering: look for its mainboard id on the network and switch to its
-     * new address (DHCP gave it another). Returns where it answered; null when it didn't, or for the demo.
+     * new address (DHCP gave it another), saved once it proves to be that printer (see [adopt]).
+     * Returns where it answered; null when it didn't, or for the demo.
      */
     suspend fun relocate(find: suspend () -> List<Printer> = ::scan): Printer? {
         val c = _client.value as? SdcpClient
@@ -160,7 +183,7 @@ object Hub {
         try {
             val p = relocated(c.printer, find()) ?: return null
             if (_client.value !== c) return null // switched printers meanwhile
-            if (p.ip == c.printer.ip) c.reconnect() else pick(p)
+            if (p.ip == c.printer.ip) c.reconnect() else adopt(p)
             return p
         } finally {
             _searching.value = false
@@ -222,7 +245,10 @@ object Hub {
 
     fun setNotice(notice: Notice, on: Boolean) {
         val set = if (on) _notices.value + notice else _notices.value - notice
-        prefs.edit { putStringSet(KEY_NOTICES, set.map { it.name }.toSet()) }
+        prefs.edit {
+            putStringSet(KEY_NOTICES, set.map { it.name }.toSet())
+            putStringSet(KEY_NOTICES_KNOWN, Notice.entries.map { it.name }.toSet())
+        }
         _notices.value = set
     }
 
@@ -242,11 +268,18 @@ object Hub {
         if (!on) _update.value = null
     }
 
-    /** Once per process and only while [updateCheck] is on: puts a newer release in [update], unless that one was dismissed. */
+    /** Once it has an answer per process, and only while [updateCheck] is on: puts a newer release in [update], unless that one was dismissed. */
     suspend fun checkForUpdateAtStart(current: String, url: String) {
         if (updateChecked || !_updateCheck.value) return
-        updateChecked = true
-        _update.value = (checkForUpdate(http, current, url) as? UpdateCheck.Available)
+        updateChecked = true // from here, so a rotation mid-check doesn't start a second one
+        var found: UpdateCheck = UpdateCheck.Failed
+        try {
+            found = checkForUpdate(http, current, url)
+        } finally {
+            // Not done until it got an answer (no internet yet, a rate limit, a cancelled check): the next start asks again.
+            if (found == UpdateCheck.Failed) updateChecked = false
+        }
+        _update.value = (found as? UpdateCheck.Available)
             ?.takeIf { it.version != prefs.getString(KEY_UPDATE_DISMISSED, null) }
     }
 
@@ -283,6 +316,7 @@ object Hub {
     private const val KEY_TIME_CHIP = "timeChip"
     private const val KEY_REMIND = "remindBefore"
     private const val KEY_NOTICES = "notices"
+    private const val KEY_NOTICES_KNOWN = "noticesKnown"
     private const val DEFAULT_REMIND = 10
     private const val KEY_UNKNOWN_FIRST = "unknownFirst"
     private const val KEY_IP = "ip"
