@@ -15,6 +15,7 @@ import android.service.quicksettings.TileService
 import android.view.View
 import android.widget.RemoteViews
 import androidx.annotation.StringRes
+import androidx.core.content.edit
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 // Everything outside the app's own window: home-screen widgets, the Quick Settings tile, launcher shortcuts.
 
@@ -39,12 +41,45 @@ const val EXTRA_OPEN = "app.centauri.remote.OPEN"
 /** The file a [Destination.REPRINT] opens the start form for. */
 const val EXTRA_FILE = "app.centauri.remote.FILE"
 private const val PRINT_AGAIN_ID = "print_again"
+private const val EXTRA_TOKEN = "app.centauri.remote.TOKEN"
+private const val KEY_OPEN_TOKEN = "openToken"
 
 fun destinationOf(i: Intent) = Destination.entries.firstOrNull { it.name == i.getStringExtra(EXTRA_OPEN) }
+
+/**
+ * This install's secret, which the app's own intents carry ([openIntent]). The launcher activity has to be exported,
+ * so any app can send it [EXTRA_OPEN]; only the app's PendingIntents and its "Print again" shortcut can send this,
+ * and other apps can't read it out of them. Kept with the settings, which are never backed up.
+ */
+internal fun openToken(ctx: Context): String {
+    val prefs = ctx.getSharedPreferences("printer", Context.MODE_PRIVATE)
+    prefs.getString(KEY_OPEN_TOKEN, null)?.let { return it }
+    val token = UUID.randomUUID().toString()
+    prefs.edit { putString(KEY_OPEN_TOKEN, token) }
+    // A "Print again" shortcut made before the token existed would be refused: make it again, with the token.
+    runCatching {
+        ShortcutManagerCompat.getDynamicShortcuts(ctx).firstOrNull { it.id == PRINT_AGAIN_ID }?.intent?.getStringExtra(EXTRA_FILE)
+            ?.let { setPrintAgainShortcut(ctx, it) }
+    }
+    return token
+}
+
+/**
+ * Where [i] may take the app, with the file to print again. [Destination.STOP] and [Destination.REPRINT] put a
+ * destructive question, or a start form for a file of the sender's choosing, one tap away: they count only with
+ * [openToken]. The launcher shortcuts in res/xml/shortcuts.xml can't carry it, and open only the harmless ones.
+ */
+fun trustedOpen(ctx: Context, i: Intent): Pair<Destination, String?>? {
+    val to = destinationOf(i) ?: return null
+    if (to != Destination.STOP && to != Destination.REPRINT) return Pair(to, null)
+    if (i.getStringExtra(EXTRA_TOKEN) != openToken(ctx)) return null
+    return Pair(to, i.getStringExtra(EXTRA_FILE))
+}
 
 /** Its action is [to]'s name: PendingIntents that differ only in extras would be one and the same to the system. */
 fun openIntent(ctx: Context, to: Destination): Intent =
     Intent(ctx, MainActivity::class.java).setAction(to.name).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(EXTRA_OPEN, to.name)
+        .putExtra(EXTRA_TOKEN, openToken(ctx))
 
 /** A button on the notification or the widget, run by [PrintActionReceiver]. */
 fun actionIntent(ctx: Context, what: String): PendingIntent =

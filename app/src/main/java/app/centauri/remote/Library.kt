@@ -77,7 +77,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,6 +116,10 @@ private val images = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
 private val fileInfos = LruCache<String, Pair<String, FileInfo>>(256)
 // The printer answers one request at a time; a fast scroll mustn't queue dozens of them.
 private val fileInfoPermits = Semaphore(2)
+
+// The last list each source gave (a printer's files per storage, its history): coming back to a tab shows
+// it at once, where it was scrolled to, while the fresh one loads.
+private val lastLists = LruCache<Any, List<*>>(4)
 
 private fun PrinterLink.infoKey(path: String) = "${printer.ip}|$path"
 private val PrinterFile.version get() = "$created|$sizeBytes"
@@ -161,16 +167,17 @@ fun RemoteImage(http: OkHttpClient, url: String?, modifier: Modifier, sizeDp: In
  * refresh keeps the previous list and says so. [header] scrolls with the list and gets the whole
  * loaded list (before [arrange]); null while loading.
  */
+@Suppress("UNCHECKED_CAST") // [lastLists] holds, per source, the list that source loaded
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> RefreshableList(
     source: Any, load: suspend () -> List<T>, key: (T) -> Any, empty: Int, @DrawableRes emptyIcon: Int, modifier: Modifier,
-    version: Int = 0, arrange: (List<T>) -> List<T> = { it }, arrangeKey: Any? = null,
+    version: Int = 0, arrange: (List<T>) -> List<T> = { it }, arrangeKey: Any? = null, onLoaded: (List<T>) -> Unit = {},
     header: LazyListScope.(List<T>?) -> Unit = {}, row: @Composable (T) -> Unit,
 ) {
     val snack = LocalSnackbar.current
     val res = LocalResources.current
-    var items by remember(source) { mutableStateOf<List<T>?>(null) }
+    var items by remember(source) { mutableStateOf(lastLists.get(source) as List<T>?) }
     var failed by remember(source) { mutableStateOf<String?>(null) }
     var loading by remember(source) { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
@@ -184,15 +191,21 @@ private fun <T> RefreshableList(
         try {
             do {
                 again = false
-                items = load(); failed = null
+                // Caught inside the loop: a failed load mustn't drop the reload queued behind it.
+                try {
+                    items = load().also { lastLists.put(source, it); onLoaded(it) }
+                    failed = null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failed = e.userMessage(res)
+                    if (items != null) failed?.let { snack.say(it) }
+                }
             } while (again)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            failed = e.userMessage(res)
-            if (items != null) failed?.let { snack.say(it) }
         } finally {
             loading = false
+            // The pull's spinner lasts as long as the loading does, also when it joined a load already running.
+            refreshing = false
         }
     }
     // [version] bumps after a change (a delete) so the list reloads, keeping the old one meanwhile.
@@ -201,7 +214,7 @@ private fun <T> RefreshableList(
     val arranged = remember(items, arrangeKey) { items?.let(arrange) }
     PullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = { scope.launch { refreshing = true; reload(); refreshing = false } },
+        onRefresh = { refreshing = true; scope.launch { reload() } },
         modifier = modifier,
     ) {
         LazyColumn(Modifier.fillMaxSize()) {
@@ -290,6 +303,7 @@ fun PrintsScreen(
     history: Boolean, onHistory: (Boolean) -> Unit, onStarted: () -> Unit,
 ) {
     val dir = LocalLayoutDirection.current
+    val lists = rememberSaveableStateHolder()
     // The tab row takes the top padding; the lists keep the sides and the bottom bar's.
     val below = PaddingValues(start = pad.calculateStartPadding(dir), end = pad.calculateEndPadding(dir), bottom = pad.calculateBottomPadding())
     Column(Modifier.padding(top = pad.calculateTopPadding())) {
@@ -297,7 +311,10 @@ fun PrintsScreen(
             Tab(!history, { onHistory(false) }, text = { Text(stringResource(R.string.tab_files)) })
             Tab(history, { onHistory(true) }, text = { Text(stringResource(R.string.tab_history)) })
         }
-        if (history) HistoryScreen(c, http, st, below, wide, labs, onStarted) else FilesScreen(c, http, st, below, wide, labs, onStarted)
+        // Each list keeps its search, filter and scroll position while the other one is shown.
+        lists.SaveableStateProvider(history) {
+            if (history) HistoryScreen(c, http, st, below, wide, labs, onStarted) else FilesScreen(c, http, st, below, wide, labs, onStarted)
+        }
     }
 }
 
@@ -312,6 +329,9 @@ fun FilesScreen(
     var usb by rememberSaveable { mutableStateOf(false) }
     val storage = if (usb && Lab.USB_STORAGE in labs) STORAGE_USB else STORAGE_LOCAL
     val change = rememberChange()
+    val res = LocalResources.current
+    val snack = LocalSnackbar.current
+    val printingKept = stringResource(R.string.file_delete_printing)
     BackHandler(selection.isNotEmpty()) { selection = emptySet() }
     Box(Modifier.padding(pad)) {
         ListDetail(
@@ -320,7 +340,12 @@ fun FilesScreen(
                 FileList(
                     c, http, st, m, change.version, wide, storage, labs, onStorage = { usb = it == STORAGE_USB; selection = emptySet() },
                     selection, onSelection = { selection = it }, onPick = { picked = it },
-                    onDeleteSelected = { deleting = selection.toList() }, selected = picked.takeIf { wide },
+                    onDeleteSelected = { shown ->
+                        // Never the file being printed.
+                        deleting = shown.filterNot { isPrinting(it, st) }
+                        if (deleting.size < shown.size) snack.say(printingKept)
+                    },
+                    selected = picked.takeIf { wide },
                 )
             },
             detail = {
@@ -341,12 +366,13 @@ fun FilesScreen(
         ConfirmDialog(
             title = if (paths.size == 1) stringResource(R.string.file_delete_title, jobName(paths[0]).title)
             else pluralStringResource(R.plurals.files_delete_title, paths.size, paths.size),
-            body = stringResource(R.string.file_delete_body),
+            // Named one by one: the count alone doesn't say which, and two slices of a model share a title.
+            body = deleteList(res, paths) + "\n\n" + stringResource(R.string.file_delete_body),
             confirm = stringResource(R.string.file_delete),
             onConfirm = {
                 change.run { c.deleteFiles(paths) }
                 if (picked?.path in paths) picked = null
-                selection = emptySet()
+                selection -= paths.toSet() // ticks a search hides stay ticked
             },
         ) { deleting = emptyList() }
     }
@@ -377,14 +403,17 @@ private fun FileList(
     c: PrinterLink, http: OkHttpClient, st: Status?, modifier: Modifier, version: Int, wide: Boolean,
     storage: String, labs: Set<Lab>, onStorage: (String) -> Unit,
     selection: Set<String>, onSelection: (Set<String>) -> Unit,
-    onPick: (PrinterFile) -> Unit, onDeleteSelected: () -> Unit, selected: PrinterFile?,
+    onPick: (PrinterFile) -> Unit, onDeleteSelected: (Set<String>) -> Unit, selected: PrinterFile?,
 ) {
     val ctx = LocalContext.current
     val res = LocalResources.current
     var query by rememberSaveable { mutableStateOf("") }
     val order by Hub.order.collectAsStateWithLifecycle()
     val attributes by c.attributes.collectAsStateWithLifecycle()
-    val selecting = selection.isNotEmpty()
+    // Ticks survive a search, but only the ticked rows it shows count (and get deleted).
+    val shownSelection = selection.filterTo(HashSet()) { matchesQuery(it, query) }
+    val selecting = shownSelection.isNotEmpty()
+    val currentSelection by rememberUpdatedState(selection)
     fun toggle(path: String) = onSelection(if (path in selection) selection - path else selection + path)
     Column(modifier) {
         if (selecting) Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -392,16 +421,18 @@ private fun FileList(
                 Icon(painterResource(R.drawable.ic_close), stringResource(R.string.selection_clear))
             }
             Text(
-                pluralStringResource(R.plurals.files_selected, selection.size, selection.size),
+                pluralStringResource(R.plurals.files_selected, shownSelection.size, shownSelection.size),
                 Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
             )
-            IconButton(onClick = onDeleteSelected) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.file_delete)) }
+            IconButton(onClick = { onDeleteSelected(shownSelection) }) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.file_delete)) }
         }
         RefreshableList(
             source = c to storage, load = { c.files(storage) }, key = { it.path },
             empty = if (storage == STORAGE_USB) R.string.no_usb_files else R.string.no_files, emptyIcon = R.drawable.ic_folder,
             modifier = Modifier.weight(1f), version = version,
             arrange = { arrange(it, order, query, PrinterFile::created, PrinterFile::path) }, arrangeKey = order to query,
+            // A ticked file that is gone from the printer leaves the selection.
+            onLoaded = { files -> onSelection(currentSelection intersect files.mapTo(HashSet()) { it.path }) },
             header = {
                 listTools(query) { query = it }
                 if (Lab.USB_STORAGE in labs) item {
@@ -440,6 +471,8 @@ private fun FileList(
             },
         ) { f ->
             val info by produceState(c.cachedInfo(f.path, f.version), c, f.path, f.version) {
+                // produceState keeps its value across keys: a file re-sliced under the same name starts from its own cache entry.
+                value = c.cachedInfo(f.path, f.version)
                 if (value == null) value = orNull { fileInfoPermits.withPermit { c.fileInfo(f.path) } }
                     ?.also { fileInfos.put(c.infoKey(f.path), f.version to it); forgetImages(it.thumbnail) }
             }
@@ -521,12 +554,6 @@ private fun rememberStartPrint(c: PrinterLink, f: PrinterFile, cached: FileInfo?
     return form
 }
 
-private fun blockerFor(st: Status?) = when {
-    st == null -> R.string.blocked_offline
-    !st.idle -> R.string.blocked_busy
-    else -> null
-}
-
 /**
  * Sends the start command; reports the outcome, remembers the choices and calls [onStarted] when
  * the printer took it.
@@ -542,7 +569,7 @@ private fun rememberStart(c: PrinterLink, form: StartPrint, onStarted: () -> Uni
         Hub.scope.launch {
             val msg = try {
                 val ack = c.startPrint(form.file.path, form.autoLevel, form.timelapse, form.plate, form.tray)
-                if (ack == 0) null else res.getString(R.string.print_refused, ack)
+                startRefusal(res, ack)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -613,7 +640,8 @@ private fun StartPrintBody(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (!busy) Text(stringResource(R.string.start_title), style = MaterialTheme.typography.headlineSmall)
-        FileHeader(http, form, onDelete)
+        // No Delete for the file that is printing.
+        FileHeader(http, form, onDelete.takeUnless { isPrinting(form.file.path, st) })
         if (busy) Text(stringResource(R.string.blocked_busy), color = MaterialTheme.colorScheme.onSurfaceVariant)
         else StartOptions(form, loaded, filament, st)
     }
@@ -690,14 +718,19 @@ private fun StartPrintPane(
     }
 }
 
-/** Phones show the list alone; wide windows put [detail] beside it. */
+/**
+ * Phones show the list alone; wide windows put [detail] beside it. [list] is called from the one place
+ * either way: rotating or folding flips [wide], and a second call site would rebuild the list (a new
+ * request, the search and the scroll position gone).
+ */
 @Composable
 private fun ListDetail(wide: Boolean, list: @Composable (Modifier) -> Unit, detail: @Composable () -> Unit) {
-    if (!wide) return list(Modifier.fillMaxSize())
     Row(Modifier.fillMaxSize()) {
         list(Modifier.weight(1f).fillMaxHeight())
-        VerticalDivider()
-        Box(Modifier.weight(1f).fillMaxHeight()) { detail() }
+        if (wide) {
+            VerticalDivider()
+            Box(Modifier.weight(1f).fillMaxHeight()) { detail() }
+        }
     }
 }
 
@@ -737,7 +770,7 @@ private fun TrayPicker(form: StartPrint, loaded: List<Tray>, filament: String?) 
 @Composable
 private fun RadioRow(selected: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected, onClick = null)
@@ -852,7 +885,7 @@ private fun HistoryDetails(
         }
         DetailLine(R.string.history_started, formatWhen(e.begin))
         DetailLine(R.string.history_ended, formatWhen(e.end))
-        DetailLine(R.string.history_duration, formatDuration(res, (e.end - e.begin).toInt()))
+        e.durationS?.let { DetailLine(R.string.history_duration, formatDuration(res, it)) }
         DetailLine(R.string.history_layers, stringResource(R.string.history_layers_of, e.layers, e.totalLayers))
         Button(onClick = onPrintAgain, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.history_print_again)) }
         if (timelapses && e.timelapseUrl.isNotEmpty()) FilledTonalButton(
@@ -916,7 +949,7 @@ private fun HistoryList(
             },
         ) { e ->
             val date = formatWhen(e.begin)
-            val took = formatDuration(res, (e.end - e.begin).toInt())
+            val took = e.durationS?.let { formatDuration(res, it) }
             ListItem(
                 headlineContent = { Text(jobName(e.path).title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = {

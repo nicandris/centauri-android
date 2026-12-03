@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -58,12 +59,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +80,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -138,31 +142,43 @@ fun StatusScreen(
     onFullscreen: () -> Unit, onChooseFile: () -> Unit, onChangePrinter: () -> Unit, labs: Set<Lab>, wide: Boolean = false,
     stopAsked: Boolean = false, onStopAsked: () -> Unit = {},
 ) {
+    // A Stop from the notification that can't be asked soon (no connection) is dropped, not kept for whatever prints next.
+    LaunchedEffect(stopAsked) { if (stopAsked) { delay(STOP_ASK_WAIT_MS); onStopAsked() } }
     val column: @Composable (Modifier, @Composable () -> Unit) -> Unit = { m, content ->
         Column(m.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
     }
     val cards: @Composable (Status) -> Unit = { s ->
-        JobCard(c, http, s, onChooseFile, labs, stopAsked, onStopAsked)
-        TempsCard(c, s)
+        JobCard(c, http, s, connected, onChooseFile, labs, stopAsked, onStopAsked)
+        TempsCard(c, s, connected)
         CanvasCard(c, labs)
     }
     val camera: @Composable () -> Unit = { CameraView(c, http, false, videoPaused, onVideoPausedChange, onFullscreen) }
+    // Rotating or folding flips [wide] and puts the camera and the cards elsewhere in the layout. As movable
+    // content they take their state along (an open Stop dialog, the video stream, zoom) instead of being rebuilt.
+    val currentCamera by rememberUpdatedState(camera)
+    val currentCards by rememberUpdatedState(cards)
+    val movingCamera = remember { movableContentOf { currentCamera() } }
+    val movingCards = remember { movableContentOf<Status> { currentCards(it) } }
     val base = Modifier.fillMaxSize().padding(pad)
     when {
         offline -> column(base) { Offline(c, onChangePrinter) }
-        !connected || st == null -> column(base) { Connecting(c) }
+        // Only before the first status: a short reconnect (the top bar says so) keeps the last one on screen, its actions held.
+        st == null -> column(base) { Connecting(c) }
         // Wide windows: the camera on the left, everything else beside it.
         wide -> Row(base) {
-            column(Modifier.weight(1f)) { camera() }
-            column(Modifier.weight(1f)) { ClockWarning(c); cards(st) }
+            column(Modifier.weight(1f)) { movingCamera() }
+            column(Modifier.weight(1f)) { ClockWarning(c); movingCards(st) }
         }
         else -> column(base) {
             ClockWarning(c)
-            camera()
-            cards(st)
+            movingCamera()
+            movingCards(st)
         }
     }
 }
+
+/** How long a Stop tapped in the notification waits for a job it can be asked about. */
+private const val STOP_ASK_WAIT_MS = 10_000L
 
 /** The first seconds of a connection: which printer it's trying, so the wait has context. */
 @Composable
@@ -233,7 +249,8 @@ private fun Offline(c: PrinterLink, onChangePrinter: () -> Unit) {
             onClick = {
                 val was = c.printer.ip
                 scope.launch {
-                    val p = Hub.relocate()
+                    // Asked for by tapping: a new address is used straight away.
+                    val p = Hub.relocate()?.also { if (it.ip != was) Hub.moveTo(it) }
                     snack.say(
                         when {
                             p == null -> res.getString(R.string.find_none)
@@ -273,9 +290,17 @@ fun CameraView(
         if (playing) c.video(true)
         onPauseOrDispose { if (playing) c.video(false) }
     }
-    LaunchedEffect(showControls, paused) {
-        if (showControls && !paused) { delay(2500); showControls = false }
+    // Bumped by a tap on a control, so the controls stay while they are being used.
+    var touched by remember { mutableIntStateOf(0) }
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(showControls, paused, touched) {
+        if (showControls && !paused) {
+            // As long as TalkBack and switch users need to reach a control (the system's own setting).
+            delay(accessibility?.calculateRecommendedTimeoutMillis(2500L, containsIcons = true, containsControls = true) ?: 2500L)
+            showControls = false
+        }
     }
+    val connected by c.connected.collectAsStateWithLifecycle()
     val url by c.videoUrl.collectAsStateWithLifecycle()
     val problem by c.videoProblem.collectAsStateWithLifecycle()
     // Only the light matters here; don't recompose the camera for every status push.
@@ -304,15 +329,11 @@ fun CameraView(
                 .semantics { onClick(controlsLabel) { showControls = !showControls; true } },
             Alignment.Center,
         ) {
-            Box(
-                Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = pan.x; translationY = pan.y },
-                Alignment.Center,
-            ) {
-                val still = c.stillFrame
-                if (still != null) Image(
-                    painterResource(still), stringResource(R.string.camera), Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
-                ) else CameraFrame(http, url, paused, problem, latest::set)
-            }
+            // Only the picture zooms and pans; what is said over it stays put.
+            val picture = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = pan.x; translationY = pan.y }
+            val still = c.stillFrame
+            if (still != null) Image(painterResource(still), stringResource(R.string.camera), picture, contentScale = ContentScale.Fit)
+            else CameraFrame(http, url, paused, connected, problem, picture, latest::set)
             val controls = showControls || paused
             if (c.stillFrame == null && controls) {
                 FilledTonalIconButton(onClick = { onPausedChange(!paused) }, modifier = Modifier.size(64.dp)) {
@@ -324,13 +345,14 @@ fun CameraView(
             }
             light?.let { on ->
                 FilledIconToggleButton(
-                    checked = on, onCheckedChange = { command(c.setLight(it)) },
+                    checked = on, onCheckedChange = { touched++; command(c.setLight(it)) },
                     modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
                 ) { Icon(painterResource(R.drawable.ic_lightbulb), stringResource(R.string.chamber_light)) }
             }
             if (controls) {
                 FilledTonalIconButton(
                     onClick = {
+                        touched++
                         val frame = latest.get() ?: c.stillFrame?.let { BitmapFactory.decodeResource(res, it) }
                         // Process-wide: leaving the camera mid-save must not leave a half-written picture.
                         Hub.scope.launch {
@@ -341,7 +363,8 @@ fun CameraView(
                     modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
                 ) { Icon(painterResource(R.drawable.ic_download), stringResource(R.string.save_frame)) }
             }
-            if (fullscreen && controls) FullscreenStrip(c, Modifier.align(Alignment.BottomCenter).padding(horizontal = 72.dp, vertical = 14.dp))
+            // Not while reconnecting: the last status would pass for the current one.
+            if (fullscreen && controls && connected) FullscreenStrip(c, Modifier.align(Alignment.BottomCenter).padding(horizontal = 72.dp, vertical = 14.dp))
             FilledTonalIconButton(onClick = onToggleFullscreen, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
                 Icon(
                     painterResource(if (fullscreen) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen),
@@ -364,7 +387,7 @@ private fun FullscreenStrip(c: PrinterLink, modifier: Modifier) {
     val p = st?.print?.takeIf { showsJob(it.file, it.status) } ?: return
     val parts = listOfNotNull(
         jobName(p.file).title.ifEmpty { null }, stringResource(R.string.progress_percent, p.progress),
-        if (p.status == PrintState.PRINTING) finishText(ctx, p) else printStatusLabel(LocalResources.current, p.status),
+        if (p.status == PrintState.PRINTING) remainingS(p)?.let { finishText(ctx, it) } else printStatusLabel(LocalResources.current, p.status),
     )
     Text(
         parts.joinToString(" · "),
@@ -373,18 +396,22 @@ private fun FullscreenStrip(c: PrinterLink, modifier: Modifier) {
     )
 }
 
-/** [finishWhen] for the job now, in the phone's 12/24 h format. */
-private fun finishText(ctx: Context, p: PrintInfo) =
-    finishWhen(ctx.resources, ZonedDateTime.now(), p.totalS - p.elapsedS) { DateFormat.getTimeFormat(ctx).format(Date.from(it.toInstant())) }
+/** [finishWhen] for a job with [leftS] seconds to go (see [remainingS]), in the phone's 12/24 h format. */
+private fun finishText(ctx: Context, leftS: Int) =
+    finishWhen(ctx.resources, ZonedDateTime.now(), leftS) { DateFormat.getTimeFormat(ctx).format(Date.from(it.toInstant())) }
 
 /**
  * The live picture. Its own composable so a new frame (several per second) only recomposes
  * this. Pausing stops reading frames at once; the printer's video is released a moment later.
  */
 @Composable
-private fun CameraFrame(http: OkHttpClient, url: String?, paused: Boolean, problem: Int?, onFrame: (Bitmap) -> Unit) {
+private fun BoxScope.CameraFrame(
+    http: OkHttpClient, url: String?, paused: Boolean, connected: Boolean, problem: Int?, picture: Modifier, onFrame: (Bitmap) -> Unit,
+) {
     // Streams that keep failing (an HTTP error, nothing listening) say so rather than spin forever.
     var failures by remember(url) { mutableIntStateOf(0) }
+    // The frame on screen is kept through a dropped stream; this marks it as no longer live.
+    var stale by remember(url) { mutableStateOf(false) }
     val frame by produceState<Bitmap?>(null, url, paused) {
         val u = url ?: return@produceState
         if (paused) return@produceState // keep showing the last frame
@@ -393,12 +420,13 @@ private fun CameraFrame(http: OkHttpClient, url: String?, paused: Boolean, probl
         try {
             while (true) {
                 try {
-                    mjpegFrames(http, u).collect { value = it; onFrame(it); Hub.liveFrame = it; wait = 1_000L; failures = 0 }
+                    mjpegFrames(http, u).collect { value = it; onFrame(it); Hub.liveFrame = it; wait = 1_000L; failures = 0; stale = false }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     // dropped stream or unusable URL from the printer: back off and retry
                     failures++
+                    stale = true
                 }
                 Hub.liveFrame = null
                 delay(wait)
@@ -409,10 +437,19 @@ private fun CameraFrame(http: OkHttpClient, url: String?, paused: Boolean, probl
         }
     }
     val f = frame
-    if (f != null) Image(f.asImageBitmap(), stringResource(R.string.camera), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-    else if (problem != null) Text(stringResource(problem), color = Color.White)
-    else if (failures >= 2 && !paused) Text(stringResource(R.string.camera_stream_failed), color = Color.White)
-    else if (!paused) Spinner()
+    if (f != null) Image(f.asImageBitmap(), stringResource(R.string.camera), picture, contentScale = ContentScale.Fit)
+    // The last frame stays up when the stream stops (produceState keeps it): say so over it, or it passes for live.
+    val note = cameraNote(connected, paused, problem, failing = if (f == null) failures >= 2 else stale)
+    if (note != null) Text(
+        stringResource(note),
+        if (f == null) Modifier.padding(16.dp)
+        else Modifier.align(Alignment.TopCenter).padding(horizontal = 64.dp, vertical = 8.dp)
+            .background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.small).padding(horizontal = 12.dp, vertical = 6.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        color = Color.White, textAlign = TextAlign.Center,
+    )
+    // Waiting for the first frame, or (over a kept one) for the printer to hand out the stream again.
+    else if (!paused && (f == null || url == null)) Spinner()
 }
 
 /**
@@ -436,7 +473,8 @@ fun ImmersiveLandscape() {
 
 @Composable
 private fun JobCard(
-    c: PrinterLink, http: OkHttpClient, st: Status, onChooseFile: () -> Unit, labs: Set<Lab>, stopAsked: Boolean, onStopAsked: () -> Unit,
+    c: PrinterLink, http: OkHttpClient, st: Status, live: Boolean, onChooseFile: () -> Unit, labs: Set<Lab>,
+    stopAsked: Boolean, onStopAsked: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val res = LocalResources.current
@@ -448,18 +486,39 @@ private fun JobCard(
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     var reprint by rememberSaveable { mutableStateOf<String?>(null) }
     var speedOpen by remember { mutableStateOf(false) }
-    val askStop = { confirm = Confirm(R.string.stop_title, R.string.stop_body, name.title, R.string.stop_confirm, true) { confirmedStop(ctx, c) } }
-    // The notification's Stop opened the app: ask here, if the job can still be stopped.
-    LaunchedEffect(stopAsked) {
-        if (!stopAsked) return@LaunchedEffect
+    // A sent Pause, Resume or Stop shows nothing until the printer reports the new state: the buttons wait
+    // for that (or a few seconds), so a second tap doesn't send it again.
+    var pending by remember(s) { mutableStateOf(false) }
+    LaunchedEffect(pending) { if (pending) { delay(5000); pending = false } }
+    val send: (Boolean) -> Unit = { sent -> command(sent); if (sent) pending = true }
+    val askStop = { confirm = Confirm(R.string.stop_title, stopBody(name.title), name.title, R.string.stop_confirm, true) { confirmedStop(ctx, c) } }
+    // The notification's Stop opened the app: ask here, if the job can still be stopped. While reconnecting
+    // the status is the last one known, so it waits (and StatusScreen drops it if that takes long).
+    LaunchedEffect(stopAsked, live) {
+        if (!stopAsked || !live) return@LaunchedEffect
         if (canStop(st)) askStop()
         onStopAsked()
     }
     // Why it stopped (runout, jam, came loose…) is only in the job's history details.
     val reason by produceState<Int?>(null, p.taskId, s) {
-        value = if ((printStatusIsError(s) || s == PrintState.PAUSED) && p.taskId.isNotEmpty())
-            orNull { c.taskDetails(p.taskId) }?.errorReason?.takeIf { it != 0 } else null
+        value = null
+        if (!(printStatusIsError(s) || s == PrintState.PAUSED) || p.taskId.isEmpty()) return@produceState
+        // One lost answer mustn't leave "Printer error" up for as long as the state lasts: ask again, a little slower each time.
+        var wait = 2_000L
+        while (true) {
+            try {
+                value = c.taskDetails(p.taskId)?.errorReason?.takeIf { it != 0 }
+                break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(30_000L)
+            }
+        }
     }
+    // Seconds to go; null while the printer has no estimate yet or has run past it.
+    val left = remainingS(p)
     // Announced when the state changes (Printing → Paused → Complete), not on every percent.
     val polite = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
     val progress: @Composable () -> Unit = {
@@ -498,7 +557,8 @@ private fun JobCard(
                         printStatusLabel(res, s), polite, style = MaterialTheme.typography.labelLarge,
                         color = if (printStatusIsError(s)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     )
-                    Text(name.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // An error can blank the file name; the state above is all there is then.
+                    if (name.title.isNotEmpty()) Text(name.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     name.detail(res)?.let {
                         Text(
                             it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -520,42 +580,45 @@ private fun JobCard(
                     Text(stringResource(R.string.stopped_at_layer, p.layer, p.totalLayers), style = MaterialTheme.typography.bodyLarge)
                     FilledTonalButton(onClick = onChooseFile) { Text(stringResource(R.string.choose_file)) }
                 }
-                printStatusIsError(s) -> ErrorHero(reason, askStop)
+                printStatusIsError(s) -> ErrorHero(reason, live && !pending, askStop)
                 // No finish time while paused: it would only creep forward with the clock.
                 s == PrintState.PAUSED -> {
                     Text(
-                        stringResource(R.string.paused_at, p.layer, p.totalLayers, formatDuration(res, p.totalS - p.elapsedS)),
+                        if (left == null) stringResource(R.string.paused_at_layer, p.layer, p.totalLayers)
+                        else stringResource(R.string.paused_at, p.layer, p.totalLayers, formatDuration(res, left)),
                         style = MaterialTheme.typography.headlineSmall,
                     )
                     reason?.let { errorReasonLabel(res, it) }?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary)
                     }
                     progress()
-                    JobButtons(c, s, name.title, command) { confirm = it }
+                    JobButtons(c, s, name.title, live, pending, send) { confirm = it }
                 }
                 else -> {
                     printStep(s)?.let { StartSteps(it) }
-                    Text(finishText(ctx, p), style = MaterialTheme.typography.headlineMedium)
+                    // No "Finishes in 1m" while there is no estimate yet (checking, heating) or it has been overrun.
+                    if (left != null) Text(finishText(ctx, left), style = MaterialTheme.typography.headlineMedium)
                     progress()
                     Text(
-                        stringResource(R.string.layer_left, p.layer, p.totalLayers, formatDuration(res, p.totalS - p.elapsedS)),
+                        if (left == null) stringResource(R.string.layer_of, p.layer, p.totalLayers)
+                        else stringResource(R.string.layer_left, p.layer, p.totalLayers, formatDuration(res, left)),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     // The speed as the Control tab shows it, and a shortcut to change it.
                     val changeSpeed = stringResource(R.string.speed_change)
                     AssistChip(
-                        onClick = { speedOpen = true }, label = { Text(speedLabel(res, p.speedPct)) },
+                        onClick = { speedOpen = true }, label = { Text(speedLabel(res, p.speedPct)) }, enabled = live,
                         modifier = Modifier.semantics { onClick(changeSpeed) { speedOpen = true; true } },
                     )
-                    if (s == PrintState.PRINTING && p.totalS - p.elapsedS >= RELATIVE_ETA_S) FinishActions(name.title, p.totalS - p.elapsedS)
-                    JobButtons(c, s, name.title, command) { confirm = it }
+                    if (s == PrintState.PRINTING && left != null && left >= RELATIVE_ETA_S) FinishActions(name.title, left)
+                    JobButtons(c, s, name.title, live, pending, send) { confirm = it }
                     // The printer's own screen offers these during the matching step only.
                     if (Lab.PRINT_STEPS in labs) when (s) {
-                        PrintState.PREHEATING -> OutlinedButton(onClick = { command(c.skipPreheat()) }) {
+                        PrintState.PREHEATING -> OutlinedButton(onClick = { command(c.skipPreheat()) }, enabled = live) {
                             Text(stringResource(R.string.skip_preheat))
                             LabsBadge()
                         }
-                        PrintState.AUTO_FEEDING -> OutlinedButton(onClick = { command(c.stopFeed()) }) {
+                        PrintState.AUTO_FEEDING -> OutlinedButton(onClick = { command(c.stopFeed()) }, enabled = live) {
                             Text(stringResource(R.string.stop_feed))
                             LabsBadge()
                         }
@@ -567,10 +630,10 @@ private fun JobCard(
     confirm?.let { cf ->
         ConfirmDialog(
             title = stringResource(cf.title), body = stringResource(cf.body, cf.job), confirm = stringResource(cf.confirmLabel),
-            onConfirm = { command(cf.action()) }, destructive = cf.destructive,
+            onConfirm = { send(cf.action()) }, destructive = cf.destructive,
         ) { confirm = null }
     }
-    reprint?.let { ReprintDialog(c, http, it, st) { reprint = null } }
+    reprint?.let { ReprintDialog(c, http, it, st.takeIf { live }) { reprint = null } }
     if (speedOpen) SpeedTargetDialog(c, st) { speedOpen = false }
 }
 
@@ -589,7 +652,7 @@ private fun LabsBadge() {
 
 /** The printer stopped on an error: why, what to do about it, and Stop. */
 @Composable
-private fun ErrorHero(reason: Int?, onStop: () -> Unit) {
+private fun ErrorHero(reason: Int?, canStop: Boolean, onStop: () -> Unit) {
     val res = LocalResources.current
     Card(
         Modifier.fillMaxWidth(),
@@ -604,7 +667,7 @@ private fun ErrorHero(reason: Int?, onStop: () -> Unit) {
             )
             Text(stringResource(whatToDo(reason)), style = MaterialTheme.typography.bodyMedium)
             OutlinedButton(
-                onClick = onStop, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                onClick = onStop, enabled = canStop, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text(stringResource(R.string.stop)) }
         }
     }
@@ -699,23 +762,26 @@ private fun FinalFrame(taskId: String) {
 }
 
 @Composable
-private fun JobButtons(c: PrinterLink, s: Int, job: String, command: (Boolean) -> Unit, ask: (Confirm) -> Unit) {
-    val busy = printStatusIsTransition(s)
-    val buttons: @Composable (Modifier) -> Unit = { m -> JobButtonPair(c, s, job, busy, command, ask, m) }
+private fun JobButtons(
+    c: PrinterLink, s: Int, job: String, live: Boolean, pending: Boolean, command: (Boolean) -> Unit, ask: (Confirm) -> Unit,
+) {
+    // Mid-transition, or a command of ours is on its way: the buttons wait.
+    val busy = printStatusIsTransition(s) || pending
+    val buttons: @Composable (Modifier) -> Unit = { m -> JobButtonPair(c, s, job, live, busy, command, ask, m) }
     if (largeText()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons(Modifier.fillMaxWidth()) }
     else Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { buttons(Modifier.weight(1f)) }
 }
 
 @Composable
 private fun JobButtonPair(
-    c: PrinterLink, s: Int, job: String, busy: Boolean, command: (Boolean) -> Unit, ask: (Confirm) -> Unit, modifier: Modifier,
+    c: PrinterLink, s: Int, job: String, live: Boolean, busy: Boolean, command: (Boolean) -> Unit, ask: (Confirm) -> Unit, modifier: Modifier,
 ) {
     FilledTonalButton(
         onClick = {
             if (s == PrintState.PAUSED) command(c.resume())
             else ask(Confirm(R.string.pause_title, R.string.pause_body, job, R.string.pause, false, c::pause))
         },
-        enabled = s == PrintState.PAUSED || s == PrintState.PRINTING,
+        enabled = live && !busy && (s == PrintState.PAUSED || s == PrintState.PRINTING),
         modifier = modifier,
         // Paused: Resume is the thing to do, so it gets the strongest colour.
         colors = if (s == PrintState.PAUSED) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
@@ -725,8 +791,8 @@ private fun JobButtonPair(
     }
     val ctx = LocalContext.current
     OutlinedButton(
-        onClick = { ask(Confirm(R.string.stop_title, R.string.stop_body, job, R.string.stop_confirm, true) { confirmedStop(ctx, c) }) },
-        enabled = !busy,
+        onClick = { ask(Confirm(R.string.stop_title, stopBody(job), job, R.string.stop_confirm, true) { confirmedStop(ctx, c) }) },
+        enabled = live && !busy,
         modifier = modifier,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
     ) { Text(stringResource(R.string.stop)) }
@@ -739,11 +805,12 @@ private class Confirm(
 /** Nozzle, bed and chamber; tapping the nozzle or bed sets its target. With large text they wrap onto more lines. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TempsCard(c: PrinterLink, st: Status) {
+private fun TempsCard(c: PrinterLink, st: Status, live: Boolean) {
     var editing by remember { mutableStateOf<Boolean?>(null) } // true: nozzle, false: bed
     val temps: @Composable (Modifier) -> Unit = { m ->
-        Temp(stringResource(R.string.nozzle), st.nozzle, st.nozzleTarget, m) { editing = true }
-        Temp(stringResource(R.string.bed), st.bed, st.bedTarget, m) { editing = false }
+        // No setting a target while reconnecting: it couldn't be sent.
+        Temp(stringResource(R.string.nozzle), st.nozzle, st.nozzleTarget, m, onClick = ({ editing = true }).takeIf { live })
+        Temp(stringResource(R.string.bed), st.bed, st.bedTarget, m, onClick = ({ editing = false }).takeIf { live })
         Temp(stringResource(R.string.chamber), st.chamber, null, m, onClick = null)
     }
     Card(Modifier.fillMaxWidth(), border = cardBorder()) {
@@ -765,22 +832,25 @@ private fun CanvasCard(c: PrinterLink, labs: Set<Lab>) {
     Card(Modifier.fillMaxWidth(), border = cardBorder()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.canvas), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row {
-                cv.trays.forEach { t ->
-                    val desc = trayDescription(t, cv.isActive(t))
-                    Column(
-                        Modifier.weight(1f).heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
-                            .clickable(onClickLabel = detailsLabel, role = Role.Button) { details = t }
-                            .semantics(mergeDescendants = true) { contentDescription = desc }.padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        TraySwatch(t, cv.isActive(t), 36)
-                        Text(t.label, style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            if (t.loaded) t.type.ifEmpty { "–" } else stringResource(R.string.tray_empty),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+            // Four to a row (one Canvas unit): eight side by side would be under 48 dp wide on a phone.
+            cv.trays.chunked(4).forEach { unit ->
+                Row {
+                    unit.forEach { t ->
+                        val desc = trayDescription(t, cv.isActive(t))
+                        Column(
+                            Modifier.weight(1f).heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+                                .clickable(onClickLabel = detailsLabel, role = Role.Button) { details = t }
+                                .semantics(mergeDescendants = true) { contentDescription = desc }.padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            TraySwatch(t, cv.isActive(t), 36)
+                            Text(t.label, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                if (t.loaded) t.type.ifEmpty { "–" } else stringResource(R.string.tray_empty),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }

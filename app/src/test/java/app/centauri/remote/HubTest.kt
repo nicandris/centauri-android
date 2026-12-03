@@ -122,7 +122,16 @@ class HubTest {
         saved.edit().putStringSet("notices", setOf("COMPLETED", "GONE")).commit()
         Hub.init(app)
         assertEquals(setOf(Notice.COMPLETED), Hub.notices.value)
-        saved.edit().remove("remindBefore").remove("notices").commit()
+        // A kind added by a later version (as if ERROR and TIME_LEFT were new) starts at its default, not off…
+        val knownThen = (Notice.entries - Notice.ERROR - Notice.TIME_LEFT).map { it.name }.toSet()
+        saved.edit().putStringSet("notices", setOf("COMPLETED")).putStringSet("noticesKnown", knownThen).commit()
+        Hub.init(app)
+        assertEquals(setOf(Notice.COMPLETED, Notice.ERROR), Hub.notices.value)
+        // …and once the user switches it off, it stays off.
+        Hub.setNotice(Notice.ERROR, false)
+        Hub.init(app)
+        assertEquals(setOf(Notice.COMPLETED), Hub.notices.value)
+        saved.edit().remove("remindBefore").remove("notices").remove("noticesKnown").commit()
         Hub.init(app)
     }
 
@@ -190,6 +199,28 @@ class HubTest {
     }
 
     @Test
+    fun aStartUpCheckThatGotNoAnswerIsTriedAgainOnTheNextStart() = kotlinx.coroutines.runBlocking {
+        val server = mockwebserver3.MockWebServer().apply { start() }
+        val url = server.url("/latest").toString()
+        saved.edit().remove("updateCheck").remove("updateDismissed").commit()
+        Hub.init(app)
+        Hub.updateChecked = false
+        server.enqueue(mockwebserver3.MockResponse(code = 403)) // rate-limited, or no internet yet
+        Hub.checkForUpdateAtStart("0.9.13", url)
+        assertNull(Hub.update.value)
+        assertFalse(Hub.updateChecked)
+        server.enqueue(mockwebserver3.MockResponse(
+            body = """{"tag_name":"v1.0.0","html_url":"https://github.com/nicandris/centauri-android/releases/tag/v1.0.0"}""",
+        ))
+        Hub.checkForUpdateAtStart("0.9.13", url) // the next start
+        assertEquals("1.0.0", Hub.update.value?.version)
+        assertTrue(Hub.updateChecked)
+        Hub.setUpdateCheck(false) // clears the banner for the other tests
+        Hub.setUpdateCheck(true)
+        server.close()
+    }
+
+    @Test
     fun labsStartOffPersistAndForgetRetiredOnes() {
         Lab.entries.forEach { Hub.setLab(it, false) }
         Hub.init(app)
@@ -248,10 +279,29 @@ class HubTest {
         Hub.relocate { inner = Hub.relocate { listOf(saved) }; emptyList() }
         assertNull(inner)
         assertFalse(Hub.searching.value)
-        val moved = Hub.relocate { listOf(saved.copy(ip = "192.168.1.31", connId = "c2")) }
+        val there = saved.copy(ip = "192.168.1.31", connId = "c2")
+        val moved = Hub.relocate { listOf(there) }
         assertEquals("192.168.1.31", moved!!.ip)
+        assertEquals(saved, Hub.client.value!!.printer) // found, but not used until confirmed
+        Hub.moveTo(saved.copy(mainboardId = "other", ip = "192.168.1.99")) // not this printer: ignored
+        assertEquals(saved, Hub.client.value!!.printer)
+        Hub.moveTo(there)
+        assertEquals(there, Hub.client.value!!.printer) // used from now on
+        Hub.moveTo(there) // already there: nothing to do
+        assertEquals(there, Hub.client.value!!.printer)
+        // So far only a discovery reply says so, which anyone on the network can send: not saved yet.
         Hub.init(app) // next launch
-        assertEquals(saved.copy(ip = "192.168.1.31", connId = "c2"), Hub.client.value!!.printer)
+        assertEquals(saved, Hub.client.value!!.printer)
+        // Saved once the printer at the new address has identified itself over SDCP.
+        assertEquals(there, Hub.relocate { listOf(there) })
+        Hub.moveTo(there)
+        @Suppress("UNCHECKED_CAST")
+        val identified = SdcpClient::class.java.getDeclaredField("_identified").apply { isAccessible = true }
+            .get(Hub.client.value) as MutableStateFlow<Boolean>
+        identified.value = true // what a message on the printer's own topic does
+        shadowOf(Looper.getMainLooper()).idle()
+        Hub.init(app)
+        assertEquals(there, Hub.client.value!!.printer)
         // Switched to another printer while the search ran: that choice wins.
         assertNull(Hub.relocate { Hub.startDemo(); listOf(saved) })
         assertTrue(Hub.client.value is DemoPrinter)
@@ -269,5 +319,18 @@ class HubTest {
         Hub.scope.launch { throw IllegalStateException("boom") }
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(ShadowLog.getLogsForTag(Hub.TAG).any { it.throwable?.message == "boom" })
+    }
+
+    @Test
+    fun forgettingAPrinterForgetsItsStartChoices() {
+        val choices = StartChoices(1, autoLevel = false, timelapse = true)
+        Hub.pick(Printer("Shop", "192.168.1.20", "m1", "c1"))
+        Hub.rememberStart("m1", choices)
+        Hub.rememberStart("m2", choices) // another printer's stay
+        assertEquals(choices, Hub.startChoices("m1"))
+        Hub.forget()
+        assertNull(Hub.startChoices("m1"))
+        assertEquals(choices, Hub.startChoices("m2"))
+        Hub.forget() // nothing saved: nothing to remove
     }
 }

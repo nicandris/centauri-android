@@ -85,13 +85,22 @@ data class SpoolTag(val material: Int, val subtype: Int, val color: Int, val min
     }
 }
 
+/** GET_VERSION's storage-size byte of an NTAG213, 215 and 216, to the last page that is user memory (NXP's data sheet). */
+private val NTAG_LAST_USER_PAGE = mapOf(0x0F.toByte() to 39, 0x11.toByte() to 129, 0x13.toByte() to 225)
+
 /**
  * Writes [data] from page [SpoolTag.FIRST_PAGE] with NTAG WRITE (A2) and reads it back with READ (30,
- * four pages per answer). Throws when the tag refuses a page or reads back different: a locked
- * Elegoo tag, a tag pulled away too soon, or one too small.
+ * four pages per answer). Throws before writing anything when the tag isn't an NTAG213/215/216 or [data]
+ * would run past its user memory, and when the tag refuses a page or reads back different: a locked
+ * Elegoo tag or a tag pulled away too soon.
  */
 fun writeSpoolTag(data: ByteArray, transceive: (ByteArray) -> ByteArray) {
     val pages = data.size / 4
+    // Reader mode hands over any NFC-A tag near the phone. On another kind these pages can be someone's data or
+    // the tag's lock and configuration bytes, so ask what it is first (GET_VERSION; byte 2 is 04 for NTAG).
+    val lastUserPage = transceive(byteArrayOf(0x60)).takeIf { it.size == 8 && it[2] == 0x04.toByte() }?.let { NTAG_LAST_USER_PAGE[it[6]] }
+        ?: error("Not an NTAG213, 215 or 216")
+    check(SpoolTag.FIRST_PAGE + pages - 1 <= lastUserPage) { "The data doesn't fit the tag" }
     repeat(pages) { i -> transceive(byteArrayOf(0xA2.toByte(), (SpoolTag.FIRST_PAGE + i).toByte()) + data.copyOfRange(4 * i, 4 * i + 4)) }
     val back = (0 until pages step 4).flatMap { i -> transceive(byteArrayOf(0x30, (SpoolTag.FIRST_PAGE + i).toByte())).take(16) }
     check(back.take(data.size) == data.toList()) { "The tag read back different data" }

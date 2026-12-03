@@ -1,5 +1,6 @@
 package app.centauri.remote
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.nfc.NfcAdapter
 import android.nfc.tech.NfcA
@@ -37,11 +38,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -50,6 +56,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+
+// The form survives process death and the configuration changes the activity doesn't handle itself.
+private val SpoolTagSaver = listSaver<SpoolTag, Int>(
+    save = { listOf(it.material, it.subtype, it.color, it.minTemp, it.maxTemp, it.grams) },
+    restore = { SpoolTag(it[0], it[1], it[2], it[3], it[4], it[5]) },
+)
 
 /**
  * Writes an Elegoo Canvas spool tag: fill in the filament, then hold blank tags to the phone. NFC
@@ -60,12 +72,17 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
     val ctx = LocalContext.current
     val activity = LocalActivity.current
-    var tag by remember { mutableStateOf(start) }
-    var color by remember { mutableStateOf("%06X".format(start.color)) }
-    var minTemp by remember { mutableStateOf(start.minTemp.toString()) }
-    var maxTemp by remember { mutableStateOf(start.maxTemp.toString()) }
-    // null: waiting for a tag; true: the last tag was written; false: it failed.
+    val res = LocalResources.current
+    val snack = LocalSnackbar.current
+    val haptic = LocalHapticFeedback.current
+    var tag by rememberSaveable(stateSaver = SpoolTagSaver) { mutableStateOf(start) }
+    var color by rememberSaveable { mutableStateOf("%06X".format(start.color)) }
+    var minTemp by rememberSaveable { mutableStateOf(start.minTemp.toString()) }
+    var maxTemp by rememberSaveable { mutableStateOf(start.maxTemp.toString()) }
+    // null: waiting for a tag, or writing one; true: the last tag was written; false: it failed.
     var written by remember { mutableStateOf<Boolean?>(null) }
+    // Tags written since the form opened: the status counts them, so a second success doesn't look like the first.
+    var count by rememberSaveable { mutableStateOf(0) }
     val min = minTemp.toIntOrNull()
     val max = maxTemp.toIntOrNull()
     val rgb = color.takeIf { it.length == 6 }?.toIntOrNull(16)
@@ -86,7 +103,12 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
             // Called on a binder thread, where blocking tag I/O is expected.
             adapter.enableReaderMode(activity, { t ->
                 val data = current?.encode() ?: return@enableReaderMode
-                written = runCatching { NfcA.get(t)!!.use { it.connect(); writeSpoolTag(data, it::transceive) } }.isSuccess
+                // The last tag's "written" must not stand while this one is still in the air.
+                written = null
+                val ok = runCatching { NfcA.get(t)!!.use { it.connect(); writeSpoolTag(data, it::transceive) } }.isSuccess
+                if (ok) count++
+                written = ok
+                activity.runOnUiThread { haptic.performHapticFeedback(if (ok) HapticFeedbackType.Confirm else HapticFeedbackType.Reject) }
             }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null)
         }
         onDispose { if (adapter != null && nfcOn && activity != null) adapter.disableReaderMode(activity) }
@@ -130,12 +152,19 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
             else -> R.string.spool_hold
         }
         Text(
-            stringResource(status), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            if (status == R.string.spool_written) stringResource(status, count) else stringResource(status),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyLarge,
             color = if (written == false || ready == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
         if (adapter != null && !nfcOn) {
-            TextButton({ ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }) { Text(stringResource(R.string.spool_nfc_settings)) }
+            TextButton({
+                try {
+                    ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
+                } catch (_: ActivityNotFoundException) {
+                    snack.say(res.getString(R.string.no_app))
+                }
+            }) { Text(stringResource(R.string.spool_nfc_settings)) }
         }
     }
 }

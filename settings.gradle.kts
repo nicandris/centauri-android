@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "elegoo-android"
+rootProject.name = "centauri-android"
 include(":app")

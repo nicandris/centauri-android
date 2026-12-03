@@ -1,0 +1,7 @@
+- Version 1.0
+- Camera: says so when the stream stops, instead of freezing on the last frame
+- Rotating, folding, switching tabs or a short reconnect keeps dialogs, the camera, search and scroll position
+- Notifications: "lost contact" arrives on time with the screen off; a dismissed alert stays dismissed; "minutes left" goes once it no longer applies
+- A printer found at a new address is used only after you confirm; other apps can't trigger Stop
+- Spool tags: only NTAG213/215/216 tags are written, after checking the tag
+- Many smaller fixes: finish time, bulk delete (ticks survive a search), history durations, larger touch targets, widgets after a restart

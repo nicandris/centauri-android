@@ -74,6 +74,8 @@ class DemoPrinter(private val scope: CoroutineScope) : PrinterLink {
     private var users = 0
     private var ticker: Job? = null
     private var transition: Job? = null
+    /** Where the running [transition] ends; [shutdown] goes there at once instead of leaving the demo halfway for good. */
+    private var settle: () -> Unit = {}
 
     private val sample = files[0]
     private var state = PrintState.PRINTING
@@ -116,7 +118,7 @@ class DemoPrinter(private val scope: CoroutineScope) : PrinterLink {
     override fun shutdown() {
         users = 0
         ticker?.cancel()
-        transition?.cancel()
+        if (transition?.isActive == true) { transition?.cancel(); settle() }
         _connected.value = false
         _canvas.value = null
     }
@@ -170,7 +172,9 @@ class DemoPrinter(private val scope: CoroutineScope) : PrinterLink {
         transition?.cancel()
         state = via
         publish()
-        transition = scope.launch { delay(TRANSITION_MS); state = end; then(); publish() }
+        val arrive = { state = end; then() }
+        settle = arrive
+        transition = scope.launch { delay(TRANSITION_MS); arrive(); publish() }
         return true
     }
 
@@ -199,6 +203,7 @@ class DemoPrinter(private val scope: CoroutineScope) : PrinterLink {
         transition?.cancel()
         state = PrintState.PREHEATING
         publish()
+        settle = { state = PrintState.PRINTING }
         transition = scope.launch {
             delay(START_STEP_MS)
             if (autoLevel) { state = PrintState.AUTO_LEVELING; publish(); delay(START_STEP_MS) }
@@ -210,7 +215,7 @@ class DemoPrinter(private val scope: CoroutineScope) : PrinterLink {
     override fun pause() = if (state == PrintState.PRINTING) transitionTo(PrintState.PAUSING, PrintState.PAUSED) else false
     override fun resume() = if (state == PrintState.PAUSED) transitionTo(PrintState.RESUMING, PrintState.PRINTING) else false
     override fun stopPrint() =
-        if (job != null && !_status.value!!.idle) transitionTo(PrintState.STOPPING, PrintState.STOPPED) { finish(PrintState.STOPPED) }
+        if (job != null && _status.value?.idle == false) transitionTo(PrintState.STOPPING, PrintState.STOPPED) { finish(PrintState.STOPPED) }
         else false
 
     override fun setLight(on: Boolean): Boolean { light = on; publish(); return true }
@@ -259,7 +264,7 @@ class DemoPrinter(private val scope: CoroutineScope) : PrinterLink {
 
     override suspend fun fileInfo(path: String): FileInfo {
         delay(150)
-        val f = files.first { "/local/${it.path}" == path }
+        val f = files.firstOrNull { "/local/${it.path}" == path } ?: throw PrinterException(R.string.err_bad_reply) // deleted meanwhile
         return FileInfo(thumbnail = "", estS = f.seconds, estGrams = f.grams, layers = f.layers, thumbnailRes = f.thumb)
     }
 
@@ -276,7 +281,7 @@ class DemoPrinter(private val scope: CoroutineScope) : PrinterLink {
     override suspend fun startPrint(path: String, autoLevel: Boolean, timelapse: Boolean, plate: Int, tray: Tray?): Int {
         if (_status.value?.idle != true) return 1
         if (tray != null && trays.none { it == tray && it.loaded }) return 1
-        job = files.first { "/local/${it.path}" == path }
+        job = files.firstOrNull { "/local/${it.path}" == path } ?: return 1 // deleted meanwhile
         tray?.let { activeTray = it.trayId }
         elapsed = 0
         reason = 0

@@ -72,9 +72,10 @@
     <string name="print_another">Εκτύπωση άλλου</string>
     <string name="took">Διάρκεια %1$s</string>
     <string name="stopped_at_layer">Σταμάτησε στο στρώμα %1$d από %2$d</string>
-    <string name="finishes_at">Τελειώνει %1$s</string>
+    <string name="finishes_at">Τελειώνει στις %1$s</string>
     <string name="print_progress">Πρόοδος εκτύπωσης</string>
     <string name="layer_left">Στρώμα %1$d από %2$d · απομένουν %3$s</string>
+    <string name="layer_of">Στρώμα %1$d από %2$d</string>
     <string name="running_at_speed">Τρέχει στο %1$d%% της ταχύτητας</string>
     <string name="pause">Παύση</string>
     <string name="resume">Συνέχεια</string>
@@ -84,6 +85,7 @@
     <string name="pause_body">Το %1$s σταματά εκεί που είναι. Μπορείτε να το συνεχίσετε αργότερα.</string>
     <string name="stop_title">Διακοπή εκτύπωσης;</string>
     <string name="stop_body">Το %1$s ακυρώνεται και δεν μπορεί να συνεχιστεί.</string>
+    <string name="stop_body_unnamed">Η εκτύπωση ακυρώνεται και δεν μπορεί να συνεχιστεί.</string>
     <string name="stop_confirm">Διακοπή εκτύπωσης</string>
     <string name="nozzle">Ακροφύσιο</string>
     <string name="bed">Πλατφόρμα</string>
@@ -207,6 +209,7 @@
     <string name="file_delete">Διαγραφή</string>
     <string name="file_delete_title">Διαγραφή του %1$s;</string>
     <string name="file_delete_body">Το αρχείο αφαιρείται από τον χώρο αποθήκευσης του εκτυπωτή.</string>
+    <string name="file_delete_printing">Το αρχείο που εκτυπώνεται δεν μπορεί να διαγραφεί.</string>
     <string name="history_print_again">Εκτύπωση ξανά</string>
     <string name="history_delete">Διαγραφή</string>
     <string name="history_delete_title">Αφαίρεση του %1$s από το ιστορικό;</string>
@@ -265,6 +268,10 @@
     <string name="alert_paused">Η εκτύπωση σε παύση</string>
     <string name="alert_stopped">Η εκτύπωση διακόπηκε</string>
     <string name="reason_tray_empty">Η θήκη %1$s είναι άδεια</string>
+    <string name="lost_body">Κρατά το κινητό ξύπνιο έως 2 λεπτά όσο ο εκτυπωτής δεν απαντά, για να το καταλάβει εγκαίρως</string>
+    <string name="lost_confirm_title">Ενεργοποίηση ειδοποιήσεων απώλειας επαφής;</string>
+    <string name="lost_confirm_body">Για να καταλάβει εγκαίρως ότι ο εκτυπωτής σταμάτησε να απαντά κατά την εκτύπωση, η εφαρμογή κρατά το κινητό ξύπνιο έως 2 λεπτά όσο ο εκτυπωτής δεν είναι προσβάσιμος. Αυτό καταναλώνει λίγη μπαταρία, και μόνο τότε.</string>
+    <string name="lost_confirm">Ενεργοποίηση</string>
     <string name="alert_lost">Χάθηκε η επαφή με τον εκτυπωτή</string>
     <string name="alert_lost_body">Το %1$s σταμάτησε να απαντά κατά την εκτύπωση του %2$s. Η παρακολούθηση τέθηκε σε παύση, πατήστε για επανασύνδεση.</string>
     <string name="channel_paused">Παύση εκτύπωσης</string>
@@ -331,11 +338,15 @@
     <!-- Finding the printer at a new address (UX 3.2) -->
     <string name="find_again">Νέα αναζήτηση εκτυπωτή</string>
     <string name="find_searching">Αναζήτηση του εκτυπωτή</string>
+    <string name="find_moved_title">Ο εκτυπωτής σε νέα διεύθυνση</string>
+    <string name="find_moved_ask">Ο %1$s απάντησε στη διεύθυνση %2$s αντί για %3$s. Να χρησιμοποιηθεί η νέα διεύθυνση;</string>
+    <string name="find_use">Χρήση</string>
     <string name="find_moved">Ο εκτυπωτής βρέθηκε στη νέα του διεύθυνση, %1$s</string>
     <string name="find_none">Ο εκτυπωτής δεν βρέθηκε σε αυτό το δίκτυο</string>
     <string name="find_same">Ο εκτυπωτής απάντησε στην ίδια διεύθυνση· γίνεται επανασύνδεση</string>
     <!-- Status heroes (UX 3.1) -->
     <string name="paused_at">Σε παύση στο στρώμα %1$d από %2$d · απομένουν %3$s μετά τη συνέχιση</string>
+    <string name="paused_at_layer">Σε παύση στο στρώμα %1$d από %2$d</string>
     <string name="todo_runout">Φορτώστε νήμα και συνεχίστε από τον εκτυπωτή.</string>
     <string name="todo_jam">Καθαρίστε το μπλοκάρισμα στον εξωθητή και συνεχίστε από τον εκτυπωτή.</string>
     <string name="todo_detached">Διακόψτε την εκτύπωση, καθαρίστε την πλάκα και ξεκινήστε ξανά.</string>
@@ -348,7 +359,7 @@
     <!-- Finish time (UX 3.7, R12) -->
     <string name="finishes_in">Τελειώνει σε %1$s</string>
     <string name="finishes_tomorrow">Τελειώνει αύριο στις %1$s</string>
-    <string name="finishes_on">Τελειώνει %1$s στις %2$s</string>
+    <string name="finishes_on">Τελειώνει: %1$s στις %2$s</string>
     <string name="add_calendar">Προσθήκη στο ημερολόγιο</string>
     <string name="set_alarm">Ορισμός ξυπνητηριού</string>
     <string name="calendar_title">Τέλος εκτύπωσης %1$s</string>
@@ -408,6 +419,10 @@
         <item quantity="one">Διαγραφή %d αρχείου;</item>
         <item quantity="other">Διαγραφή %d αρχείων;</item>
     </plurals>
+    <plurals name="and_more">
+        <item quantity="one">και %d ακόμη</item>
+        <item quantity="other">και %d ακόμη</item>
+    </plurals>
     <string name="file_select">επιλογή</string>
     <string name="selection_clear">Εκκαθάριση επιλογής</string>
     <string name="storage_printer">Εκτυπωτής</string>
@@ -427,7 +442,7 @@
     <string name="spool_max_temp">Ακροφύσιο μέγ. °C</string>
     <string name="spool_grams">%1$d g</string>
     <string name="spool_hold">Κρατήστε μια κενή ετικέτα NTAG213, 215 ή 216 στο πίσω μέρος του τηλεφώνου.</string>
-    <string name="spool_written">Γράφτηκε. Κρατήστε άλλη ετικέτα για να γράψετε το ίδιο ξανά.</string>
+    <string name="spool_written">Η ετικέτα %1$d γράφτηκε. Κρατήστε άλλη ετικέτα για να γράψετε το ίδιο ξανά.</string>
     <string name="spool_failed">Η ετικέτα δεν γράφτηκε. Κρατήστε την ακίνητη μέχρι τον ήχο· οι κλειδωμένες ετικέτες δεν ξαναγράφονται.</string>
     <string name="spool_fix">Ελέγξτε το χρώμα (6 δεκαεξαδικά ψηφία) και τις θερμοκρασίες (150–400 °C, ελάχ. έως μέγ.).</string>
     <string name="spool_no_nfc">Αυτό το τηλέφωνο δεν έχει NFC.</string>
@@ -454,6 +469,7 @@
     <string name="preset_deleted">Διαγράφηκε: %1$s</string>
     <string name="undo">Αναίρεση</string>
     <string name="preset_clash">Αυτή η εκτύπωση χρησιμοποιεί %1$s. Αν εφαρμόσετε τώρα τις θερμοκρασίες του «%2$s», μπορεί να χαλάσει.</string>
+    <string name="heater_off_mid_print">Υπάρχει εκτύπωση σε εξέλιξη. Αν σβήσετε τώρα μια θέρμανση, η εκτύπωση θα χαλάσει.</string>
     <string name="lab_feedback">Το δοκιμάσατε; Πείτε μας</string>
     <string name="about_source">Πηγαίος κώδικας</string>
     <string name="about_report">Αναφορά προβλήματος</string>

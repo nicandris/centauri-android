@@ -71,5 +71,8 @@ class LanSocketFactory(private val network: () -> Network?) : SocketFactory() {
 
 /** A typed-in address in dotted IPv4 form ("192.168.1.40"); the printer has no host name to type. */
 fun isIpv4(s: String): Boolean = s.split('.').let { parts ->
-    parts.size == 4 && parts.all { it.length in 1..3 && it.all(Char::isDigit) && it.toInt() <= 255 }
+    // ASCII digits only (Char.isDigit takes any script's) and no leading zero, which some resolvers read as octal.
+    parts.size == 4 && parts.all {
+        it.length in 1..3 && it.all { c -> c in '0'..'9' } && (it.length == 1 || it[0] != '0') && it.toInt() <= 255
+    }
 }

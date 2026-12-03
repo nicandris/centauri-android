@@ -21,7 +21,9 @@ android {
         minSdk = 33
         targetSdk = 37
         versionCode = 31
-        versionName = "0.9.16"
+        versionName = "1.0.0"
+        // -PnoUpdateCheck: no "newer release on GitHub" check or banner, for stores that update the app themselves (F-Droid).
+        buildConfigField("boolean", "UPDATE_CHECK", (!project.hasProperty("noUpdateCheck")).toString())
     }
 
     signingConfigs {
@@ -51,7 +53,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true // UPDATE_CHECK
+    }
     // Lists the translations for Android 13+'s per-app language setting.
     androidResources { generateLocaleConfig = true }
     // No Google-encrypted dependency metadata in the APK: F-Droid's scanner rejects it and it

@@ -226,6 +226,44 @@ class HomeScreenTest {
     }
 
     @Test
+    fun stopAndPrintAgainCountOnlyFromTheAppsOwnIntents() {
+        val file = "/local/ECC_0.4_benchy_Elegoo PLA+ _0.2_1h35m.gcode"
+        // Its notifications, widgets, tile and shortcut carry this install's token.
+        assertEquals(Destination.STOP to null, trustedOpen(app, openIntent(app, Destination.STOP)))
+        assertEquals(Destination.CAMERA to null, trustedOpen(app, openIntent(app, Destination.CAMERA)))
+        setPrintAgainShortcut(app, file)
+        val shortcuts = app.getSystemService(ShortcutManager::class.java)
+        assertEquals(Destination.REPRINT to file, trustedOpen(app, shortcuts.dynamicShortcuts.single().intent!!))
+        // Any app can start the exported activity with the same extras, but can't know the token.
+        assertNull(trustedOpen(app, Intent().putExtra(EXTRA_OPEN, "STOP")))
+        assertNull(trustedOpen(app, Intent().putExtra(EXTRA_OPEN, "REPRINT").putExtra(EXTRA_FILE, file)))
+        assertNull(trustedOpen(app, Intent().putExtra(EXTRA_OPEN, "STOP").putExtra("app.centauri.remote.TOKEN", "guess")))
+        // The launcher's static shortcuts have none: they open their tab, and no file comes along.
+        assertEquals(Destination.STATUS to null, trustedOpen(app, Intent().putExtra(EXTRA_OPEN, "STATUS").putExtra(EXTRA_FILE, file)))
+        assertNull(trustedOpen(app, Intent()))
+
+        // A shortcut an older version left, from before there was a token: refused once, and made again with it.
+        val old = shortcuts.dynamicShortcuts.single().intent!!
+        app.getSharedPreferences("printer", 0).edit().remove("openToken").commit()
+        assertNull(trustedOpen(app, old))
+        assertEquals(Destination.REPRINT to file, trustedOpen(app, shortcuts.dynamicShortcuts.single().intent!!))
+    }
+
+    @Test
+    fun aButtonOnAWidgetItsDeadProcessLeftBehindRepaintsIt() {
+        val large = widgets.createWidget(PrintWidgetLarge::class.java, R.layout.widget_large)
+        // A killed monitor never painted the ending; the new process has the saved printer, and no connection.
+        Hub.pick(Printer("Shop", "192.168.1.20", "m1", "c1"))
+        updateWidgets(app, Hub.client.value, st(PrintState.PRINTING), true)
+        assertEquals("benchy", widgets.getViewFor(large).text(R.id.widget_title))
+        assertTrue(widgets.getViewFor(large).shown(R.id.widget_pause))
+        PrintActionReceiver().onReceive(app, Intent(ACTION_PAUSE))
+        assertEquals("Open Centauri to connect", widgets.getViewFor(large).text(R.id.widget_title))
+        assertFalse(widgets.getViewFor(large).shown(R.id.widget_pause))
+        Hub.forget()
+    }
+
+    @Test
     fun aFinishedPrintBecomesThePrintAgainShortcut() {
         setPrintAgainShortcut(app, "")
         setPrintAgainShortcut(app, "/local/.gcode") // no name to label it with

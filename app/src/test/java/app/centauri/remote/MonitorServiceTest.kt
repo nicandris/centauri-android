@@ -21,6 +21,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowPowerManager
 import org.robolectric.shadows.ShadowToast
 import java.time.Duration
 
@@ -37,7 +38,12 @@ class MonitorServiceTest {
     private fun Notification.button(title: String) = actions.single { it.title == title }
 
     @Before
-    fun reset() = Hub.forget()
+    fun reset() {
+        Hub.forget()
+        // A test that failed half-way must not leave its switches flipped for the ones after it.
+        Hub.setNotifications(true)
+        Notice.entries.forEach { Hub.setNotice(it, it in Notice.defaults) }
+    }
 
     private fun startService() = Robolectric.buildService(PrintMonitorService::class.java).create().startCommand(0, 1)
         .also { looper.idle() }
@@ -136,6 +142,22 @@ class MonitorServiceTest {
     }
 
     @Test
+    fun aPrinterThatComesBackInTimeIsNotGivenUpOn() {
+        val connected = MutableStateFlow(true)
+        // A job that stays mid-print: the demo's own would finish within the wait below.
+        use(FakeLink(DemoPrinter(Hub.scope), MutableStateFlow(job(layer = 5, elapsed = 300)), connected = connected))
+        val service = startService()
+        connected.value = false // a Wi-Fi blip
+        looper.idle()
+        assertEquals("Reconnecting to the printer…", nm.getNotification(1).text())
+        connected.value = true
+        looper.idleFor(Duration.ofMinutes(3)) // well past the give-up time
+        assertFalse(shadowOf(service.get()).isStoppedBySelf)
+        assertNull(nm.getNotification(2))
+        service.destroy()
+    }
+
+    @Test
     fun aFailingMonitorStopsInsteadOfFreezing() {
         use(FakeLink(DemoPrinter(Hub.scope), thumbnail = Broken))
         val service = startService()
@@ -146,6 +168,7 @@ class MonitorServiceTest {
     private class FakeLink(
         demo: DemoPrinter, override val status: StateFlow<Status?> = demo.status,
         override val thumbnail: StateFlow<Bitmap?> = demo.thumbnail,
+        override val connected: StateFlow<Boolean> = demo.connected,
     ) : PrinterLink by demo
 
     private fun job(layer: Int, elapsed: Int) = parseStatus(JSONObject().put("PrintInfo", JSONObject()
@@ -178,6 +201,8 @@ class MonitorServiceTest {
         status.value = parseStatus(JSONObject().put("PrintInfo", JSONObject().put("Status", PrintState.PAUSED).put("Filename", "benchy.gcode")))
         looper.idle()
         assertNull(nm.getNotification(4))
+        // So does "10m left": its finish time no longer holds.
+        assertNull(nm.getNotification(3))
         Hub.setNotice(Notice.FIRST_LAYER, false)
         Hub.setNotice(Notice.TIME_LEFT, false)
     }
@@ -375,6 +400,52 @@ class MonitorServiceTest {
     }
 
     @Test
+    fun aLateReasonDoesNotBringBackAnAlertTheUserDismissed() {
+        val answer = kotlinx.coroutines.CompletableDeferred<HistoryEntry?>()
+        val link = ReasonLink(DemoPrinter(Hub.scope)) { answer.await() }
+        use(link)
+        startService()
+        link.pause()
+        looper.idleFor(Duration.ofSeconds(18)) // a paused alert waits PAUSE_SETTLE_MS
+        assertEquals("Print paused", nm.getNotification(2).title())
+        app.getSystemService(NotificationManager::class.java).cancel(2) // tapped or swiped away
+        looper.idleFor(Duration.ofSeconds(2))
+        answer.complete(entry(3))
+        looper.idle()
+        assertNull(nm.getNotification(2))
+    }
+
+    @Test
+    fun keepsTheCpuAwakeOnlyWhileThePrinterIsUnreachable() {
+        val connected = MutableStateFlow(true)
+        use(FakeLink(DemoPrinter(Hub.scope), connected = connected))
+        val service = startService()
+        assertNull(ShadowPowerManager.getLatestWakeLock()?.takeIf { it.isHeld }) // connected: the phone may sleep
+        connected.value = false
+        looper.idle()
+        val lock = ShadowPowerManager.getLatestWakeLock()
+        assertTrue(lock.isHeld) // the give-up timer must run
+        connected.value = true
+        looper.idle()
+        assertFalse(lock.isHeld)
+        connected.value = false
+        looper.idle()
+        assertTrue(lock.isHeld)
+        service.destroy()
+        assertFalse(lock.isHeld)
+    }
+
+    @Test
+    fun withLostContactOffThePhoneMaySleep() {
+        Hub.setNotice(Notice.LOST, false)
+        val connected = MutableStateFlow(false)
+        use(FakeLink(DemoPrinter(Hub.scope), connected = connected))
+        startService()
+        assertNull(ShadowPowerManager.getLatestWakeLock()?.takeIf { it.isHeld })
+        Hub.setNotice(Notice.LOST, true)
+    }
+
+    @Test
     fun aFailedReasonLookupKeepsThePlainAlert() {
         val link = ReasonLink(DemoPrinter(Hub.scope)) { throw java.io.IOException("gone") }
         use(link)
@@ -478,19 +549,42 @@ class MonitorServiceTest {
     }
 
     @Test
+    fun theServiceStaysAfterAFinishedPrintUntilItsPhotoLightIsOff() {
+        Hub.finishFrame.value = null
+        Hub.startDemo()
+        val demo = Hub.client.value as DemoPrinter
+        demo.setLight(false)
+        demo.play(DemoScenario.ALMOST_DONE)
+        val service = startService()
+        looper.idleFor(Duration.ofSeconds(30))
+        assertEquals("Print finished", nm.getNotification(2).title())
+        assertTrue(demo.status.value!!.light)
+        // Stopped now, nothing would be left awake to switch the light off again.
+        assertFalse(shadowOf(service.get()).isStoppedBySelf)
+        // Meanwhile the notification says how it ended, with nothing left to pause or stop.
+        assertEquals("Complete", nm.getNotification(1).text())
+        assertEquals(listOf("Light off"), nm.getNotification(1).buttons())
+        looper.idleFor(Duration.ofMinutes(2))
+        assertFalse(demo.status.value!!.light)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        service.destroy()
+        Hub.finishFrame.value = null
+    }
+
+    @Test
     fun aFinishOrErrorPhotoLightsTheChamberForTwoMinutes() {
         val demo = DemoPrinter(Hub.scope)
         demo.setLight(false)
-        assertTrue(lightForSnapshot(demo, demo.status.value!!))
+        assertNotNull(lightForSnapshot(demo, demo.status.value!!))
         assertTrue(demo.status.value!!.light)
-        assertTrue(demo.connected.value) // held after the service stops
+        assertTrue(demo.connected.value) // held until then
         looper.idleFor(Duration.ofMinutes(2))
         assertFalse(demo.status.value!!.light)
         assertFalse(demo.connected.value)
 
         // Already lit: left alone, and nothing is held.
         demo.setLight(true)
-        assertFalse(lightForSnapshot(demo, demo.status.value!!))
+        assertNull(lightForSnapshot(demo, demo.status.value!!))
         looper.idleFor(Duration.ofMinutes(2))
         assertTrue(demo.status.value!!.light)
         assertFalse(demo.connected.value)

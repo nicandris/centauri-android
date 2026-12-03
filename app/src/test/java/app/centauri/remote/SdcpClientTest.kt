@@ -15,6 +15,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -65,9 +67,12 @@ class SdcpClientTest {
             }
         }).build()
 
-    private fun newClient(ip: String = server.hostName, timeoutMs: Long = 300, pollMs: Long = 10_000) = SdcpClient(
-        OkHttpClient(), Printer("test", ip, "m1", ""), scope,
-        wsPort = server.port, requestTimeoutMs = timeoutMs, statusPollMs = pollMs, videoOffGraceMs = 200,
+    private fun newClient(
+        ip: String = server.hostName, timeoutMs: Long = 300, pollMs: Long = 10_000, retryMs: Long = 1_000,
+        http: OkHttpClient = OkHttpClient(),
+    ) = SdcpClient(
+        http, Printer("test", ip, "m1", ""), scope,
+        wsPort = server.port, requestTimeoutMs = timeoutMs, statusPollMs = pollMs, videoOffGraceMs = 200, minRetryMs = retryMs,
     ).also { client = it }
 
     @Before
@@ -116,6 +121,18 @@ class SdcpClientTest {
 
     private fun push(topic: String, body: JSONObject) = sockets.last().send(body.put("Topic", "sdcp/$topic/m1").toString())
 
+    private var marks = 0
+
+    /**
+     * Waits until the client has handled everything pushed so far, by pushing a marker (a printer name)
+     * after it: "nothing happened" is then checked after the message, not after a sleep it may outlast.
+     */
+    private fun settle() {
+        val mark = "mark ${marks++}"
+        push("attributes", JSONObject().put("Attributes", JSONObject().put("Name", mark)))
+        waitFor("the marker") { client.name.value == mark }
+    }
+
     private fun JSONObject.cmd() = getJSONObject("Data").getInt("Cmd")
     private fun JSONObject.payload() = getJSONObject("Data").getJSONObject("Data")
     private fun sent(cmd: Int) = received.filter { it.cmd() == cmd }.map { it.payload() }
@@ -137,6 +154,33 @@ class SdcpClientTest {
         assertEquals(listOf(STORAGE_LOCAL, STORAGE_USB), sent(CMD_FILE_LIST).map { it.getString("Url") })
         // The first things a fresh connection asks for.
         assertEquals(listOf(CMD_ATTRIBUTES, CMD_STATUS), received.take(2).map { it.cmd() })
+    }
+
+    @Test
+    fun repliesArrivingOutOfOrderReachTheirOwnRequests() {
+        val waiting = CopyOnWriteArrayList<JSONObject>()
+        printer = { ws, req ->
+            if (req.cmd() == CMD_FILE_LIST) {
+                waiting += req
+                // A reply to a request nobody here made answers neither of them.
+                ws.send(JSONObject().put("Topic", "sdcp/response/m1").put("Data", JSONObject()
+                    .put("Cmd", CMD_FILE_LIST).put("RequestID", "not ours")
+                    .put("Data", JSONObject().put("FileList", JSONArray().put(JSONObject().put("name", "/stray.gcode").put("type", 1))))).toString())
+                // Both lists are asked for before either is answered, the second one first.
+                if (waiting.size == 2) waiting.reversed().forEach { r ->
+                    reply(ws, r, JSONObject().put("Ack", 0).put("FileList", JSONArray().put(
+                        JSONObject().put("name", r.payload().getString("Url") + "/a.gcode").put("type", 1))))
+                }
+            }
+        }
+        connect()
+        val (local, usb) = runBlocking {
+            val first = async { client.files(STORAGE_LOCAL) }
+            val second = async { client.files(STORAGE_USB) }
+            first.await() to second.await()
+        }
+        assertEquals(listOf("$STORAGE_LOCAL/a.gcode"), local.map { it.path })
+        assertEquals(listOf("$STORAGE_USB/a.gcode"), usb.map { it.path })
     }
 
     @Test
@@ -260,8 +304,35 @@ class SdcpClientTest {
         onMain { client.reconnect() } // skip the backoff
         waitFor("reconnect") { client.connected.value }
         drop()
-        waitFor("backoff retry") { client.connected.value } // second retry waits 2 s
+        waitFor("backoff retry") { client.connected.value } // connecting reset the backoff: 1 s
         assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun theBackoffGrowsWithEachFailedRetryAndStartsOverOnceConnected() {
+        newClient(retryMs = 100)
+        connect()
+        // The printer refuses three reconnects, then is back.
+        repeat(3) { server.enqueue(MockResponse.Builder().code(503).build()) }
+        server.enqueue(upgrade())
+        server.enqueue(upgrade())
+        fun attempt(n: Int): Long {
+            waitFor("connection attempt $n") { server.requestCount >= n }
+            return System.nanoTime() / 1_000_000
+        }
+        drop()
+        val firstRetry = attempt(2)
+        val connectedAgain = attempt(5)
+        // Retries wait 100, 200, 400 and 800 ms: 1.4 s between the first and the fourth. Without the doubling it's 0.3 s.
+        assertTrue("backed off for ${connectedAgain - firstRetry} ms", connectedAgain - firstRetry >= 1_000)
+        waitFor("reconnect") { client.connected.value && sockets.size == 2 }
+
+        // Connected again: the next drop starts over at 100 ms instead of carrying on at 1.6 s.
+        val dropped = System.nanoTime() / 1_000_000
+        sockets.last().close(1001, "going away")
+        val retry = attempt(6)
+        assertTrue("retried after ${retry - dropped} ms", retry - dropped < 1_000)
+        waitFor("the last reconnect") { client.connected.value && sockets.size == 3 }
     }
 
     @Test
@@ -284,9 +355,11 @@ class SdcpClientTest {
         onMain {
             assertTrue(client.pause() && client.resume() && client.stopPrint() && client.home("XYZ"))
             client.setSpeed(500); client.setNozzle(-1); client.setBed(200); client.setFans(150, 50, -5); client.setLight(true)
+            client.setSpeed(10); client.setNozzle(999); client.setBed(-5) // the other end of each range
         }
-        waitFor("all commands") { sent(CMD_CONTROL).size == 5 }
-        assertEquals(1, sent(CMD_PAUSE).size + sent(CMD_RESUME).size - 1)
+        waitFor("all commands") { sent(CMD_CONTROL).size == 8 }
+        assertEquals(1, sent(CMD_PAUSE).size)
+        assertEquals(1, sent(CMD_RESUME).size)
         assertEquals(1, sent(CMD_STOP).size)
         assertEquals("XYZ", sent(CMD_HOME)[0].getString("Axis"))
         val control = sent(CMD_CONTROL)
@@ -295,6 +368,10 @@ class SdcpClientTest {
         assertEquals(110, control[2].getInt("TempTargetHotbed"))
         assertEquals("""{"ModelFan":100,"AuxiliaryFan":50,"BoxFan":0}""", control[3].getJSONObject("TargetFanSpeed").toString())
         assertEquals(1, control[4].getJSONObject("LightStatus").getInt("SecondLight"))
+        assertEquals("[0,0,0]", control[4].getJSONObject("LightStatus").getJSONArray("RgbLight").toString())
+        assertEquals(50, control[5].getInt("PrintSpeedPct"))
+        assertEquals(320, control[6].getInt("TempTargetNozzle"))
+        assertEquals(0, control[7].getInt("TempTargetHotbed"))
     }
 
     @Test
@@ -419,7 +496,7 @@ class SdcpClientTest {
         // Another printer now on this address (another mainboard id): its messages don't count.
         sockets.last().send(JSONObject().put("Topic", "sdcp/status/other")
             .put("Status", JSONObject().put("PrintInfo", JSONObject().put("Status", 13))).toString())
-        runBlocking { delay(200) }
+        settle()
         assertNull(client.status.value)
         push("status", JSONObject().put("Status", JSONObject().put("PrintInfo", JSONObject().put("Status", 13))))
         waitFor("status") { client.status.value != null }
@@ -480,7 +557,7 @@ class SdcpClientTest {
         status("sdcp/status/", 2) // empty id
         waitFor("an empty id") { client.status.value?.print?.layer == 2 }
         status("sdcp/status/other", 3)
-        runBlocking { delay(200) }
+        settle()
         assertEquals(2, client.status.value?.print?.layer)
     }
 
@@ -586,11 +663,17 @@ class SdcpClientTest {
             if (req.cmd() == CMD_TASK_DETAILS) reply(ws, req, JSONObject().put("HistoryDetailList", JSONArray()
                 .put(JSONObject().put("TaskId", req.payload().getJSONArray("Id").getString(0)).put("Thumbnail", thumb))))
         }
+        val cancelled = CopyOnWriteArrayList<String>()
+        newClient(http = OkHttpClient.Builder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) { cancelled += call.request().url.toString() }
+        }).build())
         connect()
         push("status", JSONObject().put("Status", JSONObject().put("PrintInfo", JSONObject().put("TaskId", "t1"))))
         waitFor("the slow download") { server.requestCount == 2 }
         push("status", JSONObject().put("Status", JSONObject()))
         waitFor("the job to clear") { client.status.value?.print?.taskId == "" }
+        // Dropped, not just kept off the screen by the newer job.
+        waitFor("the old download to be cancelled") { thumb in cancelled }
         runBlocking { delay(1_500) } // the old download would have landed by now
         assertNull(client.thumbnail.value)
     }
@@ -608,7 +691,9 @@ class SdcpClientTest {
         newClient(pollMs = 50)
         connect()
         push("status", JSONObject().put("Status", JSONObject()))
-        runBlocking { delay(200) }
+        settle() // the status was handled…
+        onMain { client.pause() }
+        waitFor("a later command") { sent(CMD_PAUSE).isNotEmpty() } // …and anything it sent would have arrived first
         assertEquals(0, sent(CMD_CANVAS).size) // no Canvas, never asked
         assertNull(client.canvas.value)
 
@@ -633,18 +718,110 @@ class SdcpClientTest {
 
     @Test
     fun aRefusedOrLateCanvasReplyIsIgnored() {
-        printer = { ws, req -> if (req.cmd() == CMD_CANVAS) reply(ws, req, JSONObject("""{"Ack":1}""")) }
+        var refused = false
+        printer = { ws, req -> if (req.cmd() == CMD_CANVAS) { reply(ws, req, JSONObject("""{"Ack":1}""")); refused = true } }
         connect()
         push("status", JSONObject().put("Status", JSONObject().put("AmsConnectStatus", 1)))
-        waitFor("the request") { sent(CMD_CANVAS).isNotEmpty() }
-        runBlocking { delay(200) }
+        waitFor("the refusal") { refused }
+        settle()
         assertNull(client.canvas.value)
         // A reply that lands after the Canvas was unplugged doesn't bring it back.
         push("status", JSONObject().put("Status", JSONObject()))
         waitFor("detach") { client.status.value?.canvas == false }
         push("response", JSONObject().put("Data", JSONObject().put("Cmd", CMD_CANVAS).put("Data", JSONObject("""{"Ack":0}"""))))
-        runBlocking { delay(200) }
+        settle()
         assertNull(client.canvas.value)
+    }
+
+    @Test
+    fun theCachedHistoryIsDroppedWhenThePrintChangesState() {
+        printer = { ws, req ->
+            when (req.cmd()) {
+                CMD_HISTORY -> reply(ws, req, JSONObject("""{"Ack":0,"HistoryData":["t1"]}"""))
+                CMD_TASK_DETAILS -> reply(ws, req, JSONObject("""{"HistoryDetailList":[{"TaskId":"t1"}]}"""))
+            }
+        }
+        // No TaskId in the status, so no thumbnail lookup adds to the details requests counted here.
+        fun printStatus(code: Int) = push("status", JSONObject().put("Status", JSONObject().put("PrintInfo", JSONObject().put("Status", code))))
+        connect()
+        printStatus(PrintState.PRINTING)
+        waitFor("printing") { client.status.value?.print?.status == PrintState.PRINTING }
+        runBlocking {
+            client.history() // the History tab, mid-print
+            client.history(cached = true)
+            assertEquals(1, sent(CMD_TASK_DETAILS).size)
+        }
+        // Same job id, but it has ended since: the status card must not show it as it was mid-print.
+        printStatus(PrintState.COMPLETE)
+        waitFor("complete") { client.status.value?.print?.status == PrintState.COMPLETE }
+        runBlocking {
+            client.history(cached = true)
+            assertEquals(2, sent(CMD_TASK_DETAILS).size)
+            client.history(cached = true)
+            assertEquals(2, sent(CMD_TASK_DETAILS).size)
+        }
+    }
+
+    @Test
+    fun aLateReplyToVideoOffDoesNotAnswerTheVideoOnSentAfterIt() {
+        val asked = CopyOnWriteArrayList<JSONObject>()
+        val on = JSONObject().put("Ack", 0).put("VideoUrl", "${server.hostName}:3032/video")
+        // Answers the first request only; the test answers the rest itself, late.
+        printer = { ws, req -> if (req.cmd() == CMD_VIDEO) { asked += req; if (asked.size == 1) reply(ws, req, on) } }
+        connect()
+        onMain { client.video(true) }
+        waitFor("video on") { client.videoUrl.value != null }
+        onMain { client.video(false) }
+        waitFor("video off") { asked.size == 2 }
+        onMain { client.video(true) }
+        waitFor("video asked for again") { asked.size == 3 }
+        assertEquals(listOf(1, 0, 1), videoCommands())
+        // The "off" is acknowledged only now: no stream yet, so no URL for the view to open.
+        reply(sockets.last(), asked[1], JSONObject().put("Ack", 0))
+        runBlocking { delay(200) }
+        assertNull(client.videoUrl.value)
+        reply(sockets.last(), asked[2], on)
+        waitFor("the answer to the last request") { client.videoUrl.value == "http://${server.hostName}:3032/video" }
+    }
+
+    @Test
+    fun aThumbnailThatKeepsFailingIsGivenUpOn() {
+        repeat(6) { server.enqueue(MockResponse.Builder().code(404).build()) }
+        val thumb = server.url("/thumb.png").toString()
+        printer = { ws, req ->
+            if (req.cmd() == CMD_TASK_DETAILS) reply(ws, req, JSONObject().put("HistoryDetailList", JSONArray()
+                .put(JSONObject().put("TaskId", req.payload().getJSONArray("Id").getString(0)).put("Thumbnail", thumb))))
+        }
+        newClient(pollMs = 50)
+        connect()
+        push("status", JSONObject().put("Status", JSONObject().put("PrintInfo", JSONObject().put("TaskId", "t1"))))
+        waitFor("three tries") { server.requestCount == 4 } // socket, then three downloads
+        runBlocking { delay(500) } // ten more polls
+        assertEquals(4, server.requestCount)
+        assertEquals(3, sent(CMD_TASK_DETAILS).size)
+        assertNull(client.thumbnail.value)
+    }
+
+    @Test
+    fun lettingGoForgetsTheReconnectBackoff() {
+        val backoff = SdcpClient::class.java.getDeclaredField("retryDelayMs").apply { isAccessible = true }
+        connect()
+        drop() // a retry is now a second away, the one after it two
+        waitFor("backoff") { backoff.getLong(client) == 2_000L }
+        onMain { client.shutdown() }
+        assertEquals(1_000L, backoff.getLong(client)) // a later start() doesn't inherit the wait
+    }
+
+    @Test
+    fun theClientKnowsOnceThePrinterHasIdentifiedItself() {
+        connect()
+        assertFalse(client.identified.value)
+        sockets.last().send(JSONObject().put("Topic", "sdcp/status/other").toString())
+        sockets.last().send(JSONObject().put("Topic", "sdcp/status").toString()) // no id: listened to, but proves nothing
+        runBlocking { delay(200) }
+        assertFalse(client.identified.value)
+        push("attributes", JSONObject())
+        waitFor("identified") { client.identified.value }
     }
 
     private fun image(w: Int, h: Int) =image(w, h, Bitmap.CompressFormat.PNG)

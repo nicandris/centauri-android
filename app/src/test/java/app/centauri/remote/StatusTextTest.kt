@@ -81,6 +81,36 @@ class StatusTextTest {
     }
 
     @Test
+    fun noFinishTimeWithoutAnEstimateOrPastIt() {
+        fun print(elapsed: Int, total: Int) = parseStatus(
+            JSONObject().put("PrintInfo", JSONObject().put("Status", PrintState.PREHEATING).put("CurrentTicks", elapsed).put("TotalTicks", total)),
+        ).print
+        assertEquals(1200, remainingS(print(600, 1800)))
+        assertNull(remainingS(print(0, 0))) // no estimate yet: not "Finishes in 1m"
+        assertNull(remainingS(print(90, 0)))
+        assertNull(remainingS(print(1800, 1800)))
+        assertNull(remainingS(print(2000, 1800))) // running past its estimate
+    }
+
+    @Test
+    fun aKeptCameraFrameSaysWhyItIsNotLive() {
+        assertNull(cameraNote(connected = true, paused = false, problem = null, failing = false))
+        assertEquals(R.string.camera_stream_failed, cameraNote(connected = true, paused = false, problem = null, failing = true))
+        assertEquals(R.string.camera_unavailable, cameraNote(true, false, R.string.camera_unavailable, failing = true))
+        assertEquals(R.string.conn_reconnecting, cameraNote(false, false, R.string.camera_unavailable, failing = true))
+        // Paused on purpose: the frozen frame is what was asked for.
+        assertNull(cameraNote(connected = false, paused = true, problem = null, failing = true))
+        assertEquals(R.string.camera_missing, cameraNote(true, true, R.string.camera_missing, failing = false))
+    }
+
+    @Test
+    fun theStopQuestionNamesTheJobOrJustThePrint() {
+        assertEquals(R.string.stop_body, stopBody("benchy"))
+        assertEquals(R.string.stop_body_unnamed, stopBody("")) // an error blanked the file name
+        assertEquals("The print is cancelled and can't be resumed.", res.getString(stopBody("")))
+    }
+
+    @Test
     fun calendarAndAlarmAtTheFinish() {
         val cal = calendarIntent("benchy finishes", 1_000_000L)
         assertEquals(CalendarContract.Events.CONTENT_URI, cal.data)

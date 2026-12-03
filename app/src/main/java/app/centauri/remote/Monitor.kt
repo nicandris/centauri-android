@@ -14,6 +14,8 @@ import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.Log
 import android.widget.Toast
@@ -48,6 +50,11 @@ private const val SNAPSHOT_LIGHT_MS = 2 * 60_000L
 // A pause that ends by itself within this long gets no alert (a resume cancels the pending one).
 private const val PAUSE_SETTLE_MS = 15_000L
 private const val LIGHT_SETTLE_MS = 1_500L
+// Renewed at half this while a print is watched; the timeout only bounds a lock that was never released.
+// The give-up wait, plus slack for the alert: the longest the CPU is held awake.
+private const val WAKE_TIMEOUT_MS = OFFLINE_GIVE_UP_MS + 30_000L
+// How long after posting an alert the system may not list it yet.
+private const val ALERT_SETTLE_MS = 1_000L
 
 /** The layer whose start means the first layer is down, for the first-layer check. */
 const val FIRST_LAYER_CHECK = 3
@@ -126,10 +133,11 @@ data class MonitorStep(
 
 /**
  * The service's per-update decisions, free of Android so they can be unit-tested. Only the [notices]
- * the user has on fire; [remindBeforeS] is when the time-left alert goes.
+ * the user has on fire; [remindBeforeS] is when the time-left alert goes; [timeChip] is the Live Update's chip.
  */
 class MonitorTracker(
     private val notices: () -> Set<Notice> = { Notice.entries.toSet() }, private val remindBeforeS: () -> Int = { 0 },
+    private val timeChip: () -> Boolean = { true },
 ) {
     private var prev: Int? = null
     private var shown: List<Any?>? = null
@@ -171,7 +179,8 @@ class MonitorTracker(
         if (st != null && conn && st.idle) return step.copy(stop = true)
         // Status arrives every couple of seconds; only re-post when something visible changed,
         // so the notification isn't rate-limited.
-        val visible = listOf(conn, code, p?.progress, p?.layer, p?.file, st?.light, thumbnail)
+        // The last two are the user's options for it, so switching one takes effect at the next update.
+        val visible = listOf(conn, code, p?.progress, p?.layer, p?.file, st?.light, thumbnail, Notice.PROGRESS in on, timeChip())
         if (visible == shown) return step
         shown = visible
         return step.copy(repost = true)
@@ -186,8 +195,22 @@ class MonitorTracker(
 class PrintMonitorService : Service() {
     private var client: PrinterLink? = null
     private var watcher: Job? = null
+    private var wake: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?) = null
+
+    /**
+     * Only for the "lost contact" alert, while the printer is unreachable: the give-up timer stands still while the
+     * phone sleeps, so the alert would wait for the screen to come on. Connected, the printer's pushes wake the phone.
+     */
+    private fun stayAwake() {
+        if (Notice.LOST !in Hub.notices.value) return
+        val lock = wake ?: getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "centauri:monitor")
+            .also { it.setReferenceCounted(false); wake = it }
+        lock.acquire(WAKE_TIMEOUT_MS)
+    }
+
+    private fun letSleep() { wake?.takeIf { it.isHeld }?.release() }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val c = Hub.client.value
@@ -217,18 +240,21 @@ class PrintMonitorService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         // Switching or forgetting the printer shuts this client down; stop watching a dead one.
         launch { Hub.client.first { it !== c }; stopSelf() }
-        val track = MonitorTracker({ Hub.notices.value }, { Hub.remindBefore.value * 60 })
+        val track = MonitorTracker({ Hub.notices.value }, { Hub.remindBefore.value * 60 }, { Hub.timeChip.value })
         var giveUp: Job? = null
         var last: Status? = null
         var lookup: Job? = null
         var stopping: Job? = null
+        // The pending switch-off of a chamber light this monitor lit for a photo.
+        var lightOff: Job? = null
         combine(c.status, c.connected, c.thumbnail) { st, conn, thumb -> Triple(st, conn, thumb != null) }.onEach { (st, conn, thumb) ->
             if (st != null) last = st
             // The last finish's camera frame is kept for its "Complete" card until the next job runs.
             if (st != null && !st.idle) Hub.finishFrame.value = null
             // An unreachable printer shouldn't hold a foreground service (and the battery) forever.
-            if (conn) { giveUp?.cancel(); giveUp = null }
+            if (conn) { giveUp?.cancel(); giveUp = null; letSleep() }
             else if (giveUp == null) giveUp = launch {
+                stayAwake()
                 delay(OFFLINE_GIVE_UP_MS)
                 // Giving up mid-print: say so, or a failed print would go unnoticed. Tapping it reopens the
                 // app, which restarts the monitor once it sees the printer again.
@@ -243,7 +269,7 @@ class PrintMonitorService : Service() {
             if (st != null && step.firstLayer) {
                 val file = track.file
                 launch {
-                    if (lightForSnapshot(c, st)) delay(LIGHT_SETTLE_MS) // the camera's exposure catches up
+                    lightForSnapshot(c, st)?.let { lightOff = it; delay(LIGHT_SETTLE_MS) } // the camera's exposure catches up
                     val picture = snapshot(this@PrintMonitorService, c, Hub.http)
                     // The camera can take seconds: don't say "check it's sticking" after the job failed or stopped.
                     if (stillRunning(st, c.status.value)) nm.notify(FIRST_LAYER_ID, firstLayerAlert(this@PrintMonitorService, file, picture))
@@ -251,14 +277,20 @@ class PrintMonitorService : Service() {
             }
             // Its "paused" alert, and the picture still on its way to it, are over once the job runs again.
             if (step.resumed) { lookup?.cancel(); nm.cancel(ALERT_ID) }
-            // A first-layer alert's Stop would be about a job that has moved on.
-            if (step.alert != null || step.stop) nm.cancel(FIRST_LAYER_ID)
+            // A first-layer alert's Stop would be about a job that has moved on, and so would "10 min left".
+            if (step.alert != null || step.stop) { nm.cancel(FIRST_LAYER_ID); nm.cancel(TIME_LEFT_ID) }
             if (st != null) step.alert?.let { title ->
                 val file = track.file
                 var picture: Bitmap? = null
                 var reason: String? = null
-                val post = { quiet: Boolean ->
-                    nm.notify(ALERT_ID, alert(this@PrintMonitorService, st, title, file, picture, reason, quiet))
+                var posted = 0L
+                val post: (Boolean) -> Unit = { quiet ->
+                    // A late picture or reason must not bring back an alert the user already tapped or swiped away.
+                    // The system lists a new one only after a moment, so an update right behind it goes through.
+                    // Timed from the post itself: a paused alert waits PAUSE_SETTLE_MS before it is posted.
+                    if (!quiet) posted = SystemClock.elapsedRealtime()
+                    if (!quiet || SystemClock.elapsedRealtime() - posted < ALERT_SETTLE_MS || nm.activeNotifications.any { it.id == ALERT_ID })
+                        nm.notify(ALERT_ID, alert(this@PrintMonitorService, st, title, file, picture, reason, quiet))
                 }
                 // A camera frame, and why it stopped (runout, jam, came loose…, only in the job's history
                 // details), arrive later and fill in the alert without buzzing again. A newer alert replaces them.
@@ -268,7 +300,7 @@ class PrintMonitorService : Service() {
                     post(false)
                     launch {
                         val lit = title != R.string.alert_stopped
-                        if (lit && lightForSnapshot(c, st)) delay(LIGHT_SETTLE_MS) // the camera's exposure catches up
+                        if (lit) lightForSnapshot(c, st)?.let { lightOff = it; delay(LIGHT_SETTLE_MS) } // the camera's exposure catches up
                         snapshot(this@PrintMonitorService, c, Hub.http)?.let {
                             picture = it
                             post(true)
@@ -286,7 +318,21 @@ class PrintMonitorService : Service() {
                 }
             }
             // Stopping cancels this scope: let the picture and "why it stopped" finish first.
-            if (step.stop) { if (stopping == null) stopping = launch { lookup?.join(); stopSelf() }; return@onEach }
+            if (step.stop) {
+                if (stopping == null) stopping = launch {
+                    lookup?.join()
+                    // A light lit for the photo is still to be switched off. Once the service is gone the process can be
+                    // frozen or the phone asleep, and that timer would never run: stay until it has. Meanwhile the
+                    // notification and the widgets say how the job ended instead of its last progress.
+                    lightOff?.takeIf { it.isActive }?.let {
+                        nm.notify(ONGOING_ID, ongoing(this@PrintMonitorService, c, c.status.value, c.connected.value, track.file))
+                        if (widgetHolders == 1) updateWidgets(this@PrintMonitorService, c, c.status.value, c.connected.value)
+                        it.join()
+                    }
+                    stopSelf()
+                }
+                return@onEach
+            }
             // A new print started meanwhile: keep watching.
             stopping?.cancel()
             stopping = null
@@ -303,6 +349,7 @@ class PrintMonitorService : Service() {
         watcher?.cancel()
         client?.stop()
         client = null
+        letSleep()
         super.onDestroy()
     }
 
@@ -361,7 +408,8 @@ private fun printActions(ctx: Context, st: Status) = listOfNotNull(
         else -> null
     },
     action(ctx, ACTION_LIGHT, if (st.light) R.string.action_light_off else R.string.action_light_on, R.drawable.ic_lightbulb),
-    stopAction(ctx).takeUnless { printStatusIsTransition(st.print.status) },
+    // Nothing to stop once the job has ended (shown while the monitor waits to switch its photo light off).
+    stopAction(ctx).takeUnless { st.idle || printStatusIsTransition(st.print.status) },
 )
 
 /**
@@ -429,19 +477,19 @@ internal fun ongoing(
 }
 
 /**
- * Lights a dark chamber for a first-layer, finish, pause or error photo (true when it did) and switches it back off after [SNAPSHOT_LIGHT_MS],
- * unless someone already did. Holds the connection meanwhile: the service stops once the printer is idle.
+ * Lights a dark chamber for a first-layer, finish, pause or error photo and switches it back off after [SNAPSHOT_LIGHT_MS],
+ * unless someone already did. Returns that pending switch-off, null when the light was left alone. It holds the
+ * connection meanwhile, and the service waits for it before stopping once the printer is idle.
  */
-internal fun lightForSnapshot(c: PrinterLink, st: Status): Boolean {
-    if (st.light || !c.setLight(true)) return false
+internal fun lightForSnapshot(c: PrinterLink, st: Status): Job? {
+    if (st.light || !c.setLight(true)) return null
     c.start()
-    Hub.scope.launch {
+    return Hub.scope.launch {
         try {
             delay(SNAPSHOT_LIGHT_MS)
             if (c.status.value?.light == true) c.setLight(false)
         } finally { c.stop() }
     }
-    return true
 }
 
 /**
@@ -530,7 +578,12 @@ class PrintActionReceiver : BroadcastReceiver() {
             ACTION_LIGHT -> c.setLight(c.status.value?.light != true)
             else -> true
         }
-        if (!sent) Toast.makeText(ctx, R.string.not_sent, Toast.LENGTH_SHORT).show()
+        if (!sent) {
+            Toast.makeText(ctx, R.string.not_sent, Toast.LENGTH_SHORT).show()
+            // The button may sit on a widget whose process was killed before it could paint the ending: nothing
+            // else repaints it, so show what is known now ("open the app" when that is nothing).
+            updateWidgets(ctx, c, c?.status?.value, c?.connected?.value == true)
+        }
     }
 }
 

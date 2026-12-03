@@ -68,6 +68,12 @@ class ProtocolTest {
         assertEquals(listOf("a", "b-dated", "old", "Dated"), names(ListOrder(SortBy.OLDEST)))
         assertEquals(listOf("old", "Dated", "a", "b-dated"), names(ListOrder(SortBy.OLDEST, unknownFirst = false)))
         assertEquals(listOf("a", "b-dated", "Dated", "old"), names(ListOrder(SortBy.NAME)))
+        // By name in the language's alphabet: an accented letter sorts beside its plain one, not after "z".
+        val accented = listOf("/local/zebra.gcode", "/local/Éclair.gcode", "/local/eagle.gcode").map { PrinterFile(it, 0, 0) }
+        assertEquals(
+            listOf("eagle", "Éclair", "zebra"),
+            arrange(accented, ListOrder(SortBy.NAME), "", PrinterFile::created, PrinterFile::path, java.util.Locale.ENGLISH).map { jobName(it.path).title },
+        )
         assertEquals(listOf("b-dated", "Dated"), names(ListOrder(), " dated "))
         assertEquals(emptyList<String>(), names(ListOrder(), "benchy"))
     }
@@ -110,6 +116,15 @@ class ProtocolTest {
         assertEquals(false, ackOk(JSONObject("""{"Ack":0,"ErrData":["a.gcode"]}""")))
         assertEquals(false, ackOk(JSONObject("""{"Ack":1}""")))
         assertEquals(false, ackOk(JSONObject("{}")))
+    }
+
+    @Test
+    fun aTrayColourIsSixHexDigitsOrNone() {
+        fun colour(c: String) =
+            parseCanvas(JSONObject("""{"canvas_list":[{"connected":1,"tray_list":[{"filament_color":"$c"}]}]}""")).trays.single().color
+        assertEquals(0x01234F, colour("#01234f"))
+        // A sign parses as hex too, into a colour that isn't one.
+        listOf("-1234f", "+1234f", "#12345", "zzzzzz", "").forEach { assertNull(it, colour(it)) }
     }
 
     @Test
@@ -186,8 +201,17 @@ class ProtocolTest {
         val moved = Printer("", "192.168.1.31", "m1", "c2")
         assertEquals(moved.copy(name = "Shop"), relocated(saved, listOf(Printer("Other", "192.168.1.5", "m2", ""), moved)))
         assertEquals("Garage", relocated(saved, listOf(moved.copy(name = "Garage")))!!.name)
+        // Another host claiming the id doesn't move a printer that still answers at its own address.
+        assertEquals(saved, relocated(saved, listOf(moved, saved)))
         assertNull(relocated(saved, listOf(Printer("Other", "192.168.1.5", "m2", ""))))
         // A printer saved without an id can't be told apart from another one.
         assertNull(relocated(saved.copy(mainboardId = ""), listOf(moved.copy(mainboardId = ""))))
+    }
+
+    @Test
+    fun aSearchShowsTheJobsWhoseTitleHasIt() {
+        assertTrue(matchesQuery("/local/ECC_0.4_benchy_PLA_0.2_1h.gcode", " Bench "))
+        assertTrue(matchesQuery("/local/anything.gcode", "  "))
+        assertFalse(matchesQuery("/local/ECC_0.4_benchy_PLA_0.2_1h.gcode", "PLA")) // the title, not the slicer's suffix
     }
 }

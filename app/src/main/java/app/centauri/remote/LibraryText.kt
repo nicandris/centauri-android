@@ -32,13 +32,21 @@ fun outcomeOf(taskStatus: Int, errorReason: Int) = when {
 }
 
 /** A History row's second line: when and how long, or where it stopped or failed and why (runout, jam…). */
-fun historyLine(res: Resources, e: HistoryEntry, date: String, took: String): String = when (e.outcome) {
-    Outcome.DONE -> res.getString(R.string.history_completed, date, took)
+fun historyLine(res: Resources, e: HistoryEntry, date: String, took: String?): String = when (e.outcome) {
+    // No duration when it can't be known (see [durationS]).
+    Outcome.DONE -> if (took == null) date else res.getString(R.string.history_completed, date, took)
     Outcome.STOPPED -> res.getString(R.string.history_cancelled, date, e.layers, e.totalLayers)
     Outcome.FAILED -> listOfNotNull(
         res.getString(R.string.history_failed, date, e.layers, e.totalLayers), errorReasonLabel(res, e.errorReason),
     ).joinToString(" · ")
 }
+
+/**
+ * How long a job ran, in seconds; null when that can't be known: it began before the printer's clock
+ * was set and ended after (a span of decades), or the clock jumped back.
+ */
+val HistoryEntry.durationS: Int?
+    get() = (end - begin).takeIf { it >= 0 && clockUnset(begin) == clockUnset(end) }?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
 
 enum class HistoryFilter { ALL, COMPLETED, FAILED, TIMELAPSES }
 
@@ -66,7 +74,7 @@ fun historyTotals(entries: List<HistoryEntry>, gramsOf: (HistoryEntry) -> Double
     }
     return HistoryTotals(
         prints = entries.size,
-        seconds = entries.sumOf { (it.end - it.begin).coerceAtLeast(0) },
+        seconds = entries.sumOf { (it.durationS ?: 0).toLong() },
         done = entries.count { it.outcome == Outcome.DONE },
         grams = grams,
     )
@@ -82,6 +90,26 @@ fun HistoryTotals.lines(res: Resources): List<String> = listOfNotNull(
     grams.entries.filter { it.value >= 0.5 }.joinToString(" · ") { (filament, g) -> res.getString(R.string.filament_grams, filament, res.getString(R.string.grams, g)) }
         .ifEmpty { null },
 )
+
+/**
+ * What a delete confirmation lists, one job per line with its slicer profile (two slices of one model
+ * share a name): at most [max], then "and 3 more".
+ */
+fun deleteList(res: Resources, paths: List<String>, max: Int = 5): String {
+    val names = paths.take(max).map { path -> jobName(path).let { n -> listOfNotNull(n.title, n.detail(res)).joinToString(" · ") } }
+    val more = paths.size - names.size
+    return (names + listOfNotNull(res.getQuantityString(R.plurals.and_more, more, more).takeIf { more > 0 })).joinToString("\n")
+}
+
+/** Whether [path] is the file being printed, which must not be deleted meanwhile. By name: the status may leave the folder out. */
+fun isPrinting(path: String, st: Status?): Boolean =
+    st != null && !st.idle && st.print.file.isNotEmpty() && path.substringAfterLast('/') == st.print.file.substringAfterLast('/')
+
+/**
+ * All that Files and History read from a status. While it is unchanged they are handed the same
+ * [Status], so a temperature tick every few seconds doesn't recompose their lists.
+ */
+fun libraryKey(st: Status?): List<Any>? = st?.let { listOf(it.idle, it.print.file, it.plate) }
 
 /**
  * The loaded tray holding the filament a file was sliced for ("Elegoo Rapid PETG" → the PETG tray).
@@ -123,6 +151,17 @@ fun freeSpace(ctx: Context, attributes: JSONObject?): String? =
 
 /** Whether the printer reports a USB drive plugged in. */
 fun usbConnected(attributes: JSONObject?) = attributes?.optInt("UsbDiskStatus") == 1
+
+/** Why a print can't be started right now; null when it can. */
+@StringRes
+fun blockerFor(st: Status?): Int? = when {
+    st == null -> R.string.blocked_offline
+    !st.idle -> R.string.blocked_busy
+    else -> null
+}
+
+/** What to tell the user about the start command's Ack; null when the printer took it (Ack 0). */
+fun startRefusal(res: Resources, ack: Int): String? = if (ack == 0) null else res.getString(R.string.print_refused, ack)
 
 /** The demo's timelapses: there is no video, so [playVideo] says so instead of opening a player that fails. */
 const val DEMO_TIMELAPSE_URL = "http://demo.invalid/timelapse.mp4"

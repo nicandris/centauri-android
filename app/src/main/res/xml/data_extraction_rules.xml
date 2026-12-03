@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Nothing worth backing up: the only stored data is the printer's LAN address and a toggle. -->
+<!-- Nothing worth backing up: the printer's LAN address, the app's settings and presets, and a secret of this install. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" />

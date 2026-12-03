@@ -1,7 +1,6 @@
 package app.centauri.remote
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -24,33 +23,39 @@ import java.io.IOException
 // ponytail: a JPEG with an embedded EXIF thumbnail would be cut at the inner EOI; the
 // printer's camera frames carry none. Parse multipart Content-Length if that changes.
 class JpegSplitter(private val maxFrame: Int = 4 shl 20) {
-    private val buf = ByteArrayOutputStream()
+    private var buf = ByteArrayOutputStream()
     private var inFrame = false
     private var prev = -1
 
     fun feed(bytes: ByteArray, n: Int): List<ByteArray> {
         val frames = mutableListOf<ByteArray>()
+        // Frame bytes are copied a run at a time, not one by one: [from] is where the uncopied run starts.
+        var from = 0
         for (i in 0 until n) {
             val b = bytes[i].toInt() and 0xFF
             if (!inFrame) {
                 if (prev == 0xFF && b == 0xD8) {
                     inFrame = true
-                    buf.reset(); buf.write(0xFF); buf.write(0xD8)
+                    buf.reset(); buf.write(0xFF) // the FF may have ended the last chunk; the D8 starts the run
+                    from = i
                 }
-            } else {
-                buf.write(b)
-                if (prev == 0xFF && b == 0xD9) {
-                    frames += buf.toByteArray()
-                    inFrame = false
-                } else if (buf.size() > maxFrame) {
-                    inFrame = false // no EOI in sight: resync on the next SOI
-                }
+            } else if (prev == 0xFF && b == 0xD9) {
+                buf.write(bytes, from, i + 1 - from)
+                frames += buf.toByteArray()
+                inFrame = false
+            } else if (buf.size() + (i + 1 - from) > maxFrame) {
+                inFrame = false // no EOI in sight: resync on the next SOI
+                buf = ByteArrayOutputStream() // and don't keep megabytes of capacity for the rest of the stream
             }
             prev = b
         }
+        if (inFrame) buf.write(bytes, from, n - from)
         return frames
     }
 }
+
+/** Camera frames are decoded no larger than about this on the longer side (see [decodeScaled]); the printer's are 1080p at most. */
+private const val MAX_FRAME_PX = 1920
 
 fun mjpegFrames(http: OkHttpClient, url: String): Flow<Bitmap> = callbackFlow<ByteArray> {
     val call = http.newCall(Request.Builder().url(url).build())
@@ -82,6 +87,7 @@ fun mjpegFrames(http: OkHttpClient, url: String): Flow<Bitmap> = callbackFlow<By
     // RGB_565 halves each frame's memory (a camera JPEG has no alpha).
     // ponytail: still a new Bitmap per frame; reusing one (inBitmap) needs the view to hand frames
     // back, or it draws a frame while the next is decoded into it.
-    .mapNotNull { jpeg -> BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }) }
+    // Bounded: the stream is cleartext, and a small JPEG can claim 65535 x 65535 px.
+    .mapNotNull { jpeg -> decodeBounded(jpeg, MAX_FRAME_PX, Bitmap.Config.RGB_565) }
     .flowOn(Dispatchers.Default)
     .conflate()
