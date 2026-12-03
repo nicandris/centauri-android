@@ -20,8 +20,8 @@ android {
         applicationId = "app.centauri.remote"
         minSdk = 33
         targetSdk = 37
-        versionCode = 31
-        versionName = "1.0.0"
+        versionCode = 32
+        versionName = "1.0.1"
         // -PnoUpdateCheck: no "newer release on GitHub" check or banner, for stores that update the app themselves (F-Droid).
         buildConfigField("boolean", "UPDATE_CHECK", (!project.hasProperty("noUpdateCheck")).toString())
     }
