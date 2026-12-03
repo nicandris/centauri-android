@@ -102,21 +102,19 @@ fun AboutScreen(firmware: String, onBack: () -> Unit) {
             LinkRow(R.string.about_whats_new, stringResource(R.string.about_whats_new_body)) { open(RELEASES_URL) }
             if (BuildConfig.UPDATE_CHECK) UpdateRow(version, open)
             ListItem(
-                headlineContent = { Text(stringResource(R.string.about_privacy)) },
                 supportingContent = { Text(stringResource(R.string.about_privacy_body)) },
                 colors = transparentRow(),
-            )
+            ) { Text(stringResource(R.string.about_privacy)) }
             ListItem(
-                headlineContent = { Text(stringResource(R.string.about_license)) },
                 supportingContent = { Text(stringResource(R.string.about_license_body)) },
                 colors = transparentRow(),
-            )
+            ) { Text(stringResource(R.string.about_license)) }
             Text(
                 stringResource(R.string.about_libraries), Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
             )
             LIBRARIES.forEach { (name, license) ->
-                ListItem(headlineContent = { Text(name) }, supportingContent = { Text(license) }, colors = transparentRow())
+                ListItem(supportingContent = { Text(license) }, colors = transparentRow()) { Text(name) }
             }
         }
     }
@@ -129,7 +127,6 @@ private fun UpdateRow(version: String, open: (String) -> Unit) {
     var checking by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf<UpdateCheck?>(null) }
     ListItem(
-        headlineContent = { Text(stringResource(R.string.update_check)) },
         supportingContent = {
             Text(
                 when (val f = found) {
@@ -154,16 +151,15 @@ private fun UpdateRow(version: String, open: (String) -> Unit) {
             checking = true
             scope.launch { found = checkForUpdate(Hub.http, version, LATEST_RELEASE_URL); checking = false }
         },
-    )
+    ) { Text(stringResource(R.string.update_check)) }
 }
 
 @Composable
 private fun LinkRow(title: Int, body: String, onClick: () -> Unit) = ListItem(
-    headlineContent = { Text(stringResource(title)) },
     supportingContent = { Text(body) },
     colors = transparentRow(),
     modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
-)
+) { Text(stringResource(title)) }
 
 /** Opens a link in the browser, or says no app can. */
 @Composable

@@ -183,9 +183,9 @@ private fun Picker(label: String, value: String, options: List<String>, onPick: 
     var open by remember { mutableStateOf(false) }
     Box {
         ListItem(
-            headlineContent = { Text(value) }, overlineContent = { Text(label) },
+            overlineContent = { Text(label) },
             modifier = Modifier.clickable(role = Role.DropdownList) { open = true },
-        )
+        ) { Text(value) }
         DropdownMenu(open, { open = false }) {
             options.forEachIndexed { i, o -> DropdownMenuItem({ Text(o) }, { open = false; onPick(i) }) }
         }
