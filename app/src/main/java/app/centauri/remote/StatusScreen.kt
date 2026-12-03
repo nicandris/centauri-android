@@ -570,7 +570,7 @@ private fun JobCard(
             onConfirm = { command(cf.action()) }, destructive = cf.destructive,
         ) { confirm = null }
     }
-    reprint?.let { ReprintDialog(c, http, it, st, labs) { reprint = null } }
+    reprint?.let { ReprintDialog(c, http, it, st) { reprint = null } }
     if (speedOpen) SpeedTargetDialog(c, st) { speedOpen = false }
 }
 

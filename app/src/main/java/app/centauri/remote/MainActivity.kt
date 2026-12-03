@@ -561,7 +561,7 @@ private fun Shell(
             }
         }
     }
-    reprint?.let { ReprintDialog(c, http, it, live, labs) { reprint = null } }
+    reprint?.let { ReprintDialog(c, http, it, live) { reprint = null } }
     if (confirmChange) AlertDialog(
         onDismissRequest = { confirmChange = false },
         title = { Text(stringResource(R.string.change_printer_title)) },

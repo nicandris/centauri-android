@@ -335,8 +335,6 @@
     <string name="labs_intro">Features built from Elegoo\'s and others\' code but not yet tried on a real printer. They stay off until you switch them on; use them with care.</string>
     <string name="lab_steps_title">Skip preheating, stop filament feed</string>
     <string name="lab_steps_body">Buttons on the status screen while the printer preheats or feeds filament.</string>
-    <string name="lab_tray_title">Canvas tray choice</string>
-    <string name="lab_tray_body">When starting a print, pick which Canvas tray a single-color file feeds from.</string>
     <!-- Shell: Control tab, settings gear, connection line (UX 2.1, 2.2) -->
     <string name="tab_control">Control</string>
     <string name="settings">Settings</string>

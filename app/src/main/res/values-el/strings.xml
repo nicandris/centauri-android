@@ -315,8 +315,6 @@
     <string name="labs_intro">Λειτουργίες βασισμένες σε κώδικα της Elegoo και άλλων, που δεν έχουν δοκιμαστεί ακόμα σε πραγματικό εκτυπωτή. Μένουν απενεργοποιημένες μέχρι να τις ενεργοποιήσετε· χρησιμοποιήστε τες με προσοχή.</string>
     <string name="lab_steps_title">Παράλειψη προθέρμανσης, διακοπή τροφοδοσίας νήματος</string>
     <string name="lab_steps_body">Κουμπιά στην οθόνη κατάστασης όσο ο εκτυπωτής προθερμαίνεται ή τροφοδοτεί νήμα.</string>
-    <string name="lab_tray_title">Επιλογή θήκης Canvas</string>
-    <string name="lab_tray_body">Κατά την έναρξη εκτύπωσης, επιλέξτε από ποια θήκη Canvas τροφοδοτείται ένα μονόχρωμο αρχείο.</string>
     <!-- Shell: Control tab, settings gear, connection line (UX 2.1, 2.2) -->
     <string name="tab_control">Χειρισμός</string>
     <string name="settings">Ρυθμίσεις</string>

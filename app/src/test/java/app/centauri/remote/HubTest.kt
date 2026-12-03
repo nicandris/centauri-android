@@ -143,8 +143,8 @@ class HubTest {
         Hub.init(app)
         assertEquals(emptySet<Lab>(), Hub.labs.value)
         Hub.setLab(Lab.PRINT_STEPS, true)
-        Hub.setLab(Lab.CANVAS_TRAY, true)
-        Hub.setLab(Lab.CANVAS_TRAY, false)
+        Hub.setLab(Lab.USB_STORAGE, true)
+        Hub.setLab(Lab.USB_STORAGE, false)
         Hub.init(app)
         assertEquals(setOf(Lab.PRINT_STEPS), Hub.labs.value)
         // A lab that no longer exists in this version is dropped quietly.

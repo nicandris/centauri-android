@@ -315,8 +315,6 @@
     <string name="labs_intro">Functies gebouwd op code van Elegoo en anderen, maar nog niet op een echte printer geprobeerd. Ze staan uit tot je ze aanzet; gebruik ze voorzichtig.</string>
     <string name="lab_steps_title">Voorverwarmen overslaan, filamenttoevoer stoppen</string>
     <string name="lab_steps_body">Knoppen op het statusscherm terwijl de printer voorverwarmt of filament invoert.</string>
-    <string name="lab_tray_title">Canvas-vak kiezen</string>
-    <string name="lab_tray_body">Kies bij het starten van een print uit welk Canvas-vak een eenkleurig bestand wordt gevoed.</string>
     <!-- Shell: Control tab, settings gear, connection line (UX 2.1, 2.2) -->
     <string name="tab_control">Bediening</string>
     <string name="settings">Instellingen</string>
