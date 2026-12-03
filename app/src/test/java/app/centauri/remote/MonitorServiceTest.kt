@@ -416,13 +416,33 @@ class MonitorServiceTest {
     }
 
     @Test
-    fun keepsTheCpuAwakeWhileItWatchesAPrintAndLetsGoAfter() {
-        Hub.startDemo()
+    fun keepsTheCpuAwakeOnlyWhileThePrinterIsUnreachable() {
+        val connected = MutableStateFlow(true)
+        use(FakeLink(DemoPrinter(Hub.scope), connected = connected))
         val service = startService()
+        assertNull(ShadowPowerManager.getLatestWakeLock()?.takeIf { it.isHeld }) // connected: the phone may sleep
+        connected.value = false
+        looper.idle()
         val lock = ShadowPowerManager.getLatestWakeLock()
+        assertTrue(lock.isHeld) // the give-up timer must run
+        connected.value = true
+        looper.idle()
+        assertFalse(lock.isHeld)
+        connected.value = false
+        looper.idle()
         assertTrue(lock.isHeld)
         service.destroy()
         assertFalse(lock.isHeld)
+    }
+
+    @Test
+    fun withLostContactOffThePhoneMaySleep() {
+        Hub.setNotice(Notice.LOST, false)
+        val connected = MutableStateFlow(false)
+        use(FakeLink(DemoPrinter(Hub.scope), connected = connected))
+        startService()
+        assertNull(ShadowPowerManager.getLatestWakeLock()?.takeIf { it.isHeld })
+        Hub.setNotice(Notice.LOST, true)
     }
 
     @Test

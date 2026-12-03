@@ -284,6 +284,10 @@
     <string name="alert_stopped">Print stopped</string>
     <string name="alert_reason_body" translatable="false">%1$s · %2$s</string>
     <string name="reason_tray_empty">Tray %1$s is empty</string>
+    <string name="lost_body">Keeps the phone awake for up to 2 minutes while the printer doesn\'t answer, to notice in time</string>
+    <string name="lost_confirm_title">Turn on lost contact alerts?</string>
+    <string name="lost_confirm_body">To notice in time when the printer stops answering during a print, the app keeps the phone awake for up to 2 minutes while the printer is unreachable. That uses a little battery, and only then.</string>
+    <string name="lost_confirm">Turn on</string>
     <string name="alert_lost">Lost contact with the printer</string>
     <string name="alert_lost_body">%1$s stopped answering during %2$s. Monitoring paused, tap to reconnect.</string>
     <string name="channel_paused">Print paused</string>
@@ -351,6 +355,9 @@
     <!-- Finding the printer at a new address (UX 3.2) -->
     <string name="find_again">Find printer again</string>
     <string name="find_searching">Looking for the printer</string>
+    <string name="find_moved_title">Printer at a new address</string>
+    <string name="find_moved_ask">%1$s answered at %2$s instead of %3$s. Use the new address?</string>
+    <string name="find_use">Use it</string>
     <string name="find_moved">Found the printer at its new address, %1$s</string>
     <string name="find_none">Couldn\'t find the printer on this network</string>
     <string name="find_same">The printer answered at the same address; reconnecting</string>

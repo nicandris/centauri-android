@@ -502,6 +502,11 @@ private fun NotificationSettingsScreen(notify: Boolean, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val res = LocalResources.current
     val notices by Hub.notices.collectAsStateWithLifecycle()
+    var askLost by rememberSaveable { mutableStateOf(false) }
+    if (askLost) ConfirmDialog(
+        title = stringResource(R.string.lost_confirm_title), body = stringResource(R.string.lost_confirm_body),
+        confirm = stringResource(R.string.lost_confirm), onConfirm = { Hub.setNotice(Notice.LOST, true) },
+    ) { askLost = false }
     val remindBefore by Hub.remindBefore.collectAsStateWithLifecycle()
     val clockWarning by Hub.clockWarning.collectAsStateWithLifecycle()
     val timeChip by Hub.timeChip.collectAsStateWithLifecycle()
@@ -544,9 +549,13 @@ private fun NotificationSettingsScreen(notify: Boolean, onBack: () -> Unit) {
                 val body = when (n) {
                     Notice.TIME_LEFT -> stringResource(R.string.time_left_body)
                     Notice.FIRST_LAYER -> stringResource(R.string.first_layer_body)
+                    Notice.LOST -> stringResource(R.string.lost_body)
                     else -> null
                 }
-                SwitchRow(stringResource(n.label), body, n in notices, enabled = notify) { Hub.setNotice(n, it) }
+                SwitchRow(stringResource(n.label), body, n in notices, enabled = notify) {
+                    // Turning on "lost contact" means a wake lock: say so first.
+                    if (n == Notice.LOST && it) askLost = true else Hub.setNotice(n, it)
+                }
                 // Only Android 16's Live Update has the status-bar chip.
                 if (n == Notice.PROGRESS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) SwitchRow(
                     stringResource(R.string.time_chip_title), stringResource(R.string.time_chip_body), timeChip,

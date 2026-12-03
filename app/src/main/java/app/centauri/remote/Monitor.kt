@@ -51,7 +51,8 @@ private const val SNAPSHOT_LIGHT_MS = 2 * 60_000L
 private const val PAUSE_SETTLE_MS = 15_000L
 private const val LIGHT_SETTLE_MS = 1_500L
 // Renewed at half this while a print is watched; the timeout only bounds a lock that was never released.
-private const val WAKE_TIMEOUT_MS = 10 * 60_000L
+// The give-up wait, plus slack for the alert: the longest the CPU is held awake.
+private const val WAKE_TIMEOUT_MS = OFFLINE_GIVE_UP_MS + 30_000L
 // How long after posting an alert the system may not list it yet.
 private const val ALERT_SETTLE_MS = 1_000L
 
@@ -199,14 +200,17 @@ class PrintMonitorService : Service() {
     override fun onBind(intent: Intent?) = null
 
     /**
-     * A foreground service doesn't keep the CPU awake, and reconnecting, the give-up timer and the socket's pings
-     * are timers that stand still while the phone sleeps: a connection lost overnight would go unnoticed until morning.
+     * Only for the "lost contact" alert, while the printer is unreachable: the give-up timer stands still while the
+     * phone sleeps, so the alert would wait for the screen to come on. Connected, the printer's pushes wake the phone.
      */
     private fun stayAwake() {
+        if (Notice.LOST !in Hub.notices.value) return
         val lock = wake ?: getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "centauri:monitor")
             .also { it.setReferenceCounted(false); wake = it }
         lock.acquire(WAKE_TIMEOUT_MS)
     }
+
+    private fun letSleep() { wake?.takeIf { it.isHeld }?.release() }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val c = Hub.client.value
@@ -236,8 +240,6 @@ class PrintMonitorService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         // Switching or forgetting the printer shuts this client down; stop watching a dead one.
         launch { Hub.client.first { it !== c }; stopSelf() }
-        // Only while a print is watched: onDestroy lets go of it.
-        launch { while (true) { stayAwake(); delay(WAKE_TIMEOUT_MS / 2) } }
         val track = MonitorTracker({ Hub.notices.value }, { Hub.remindBefore.value * 60 }, { Hub.timeChip.value })
         var giveUp: Job? = null
         var last: Status? = null
@@ -250,8 +252,9 @@ class PrintMonitorService : Service() {
             // The last finish's camera frame is kept for its "Complete" card until the next job runs.
             if (st != null && !st.idle) Hub.finishFrame.value = null
             // An unreachable printer shouldn't hold a foreground service (and the battery) forever.
-            if (conn) { giveUp?.cancel(); giveUp = null }
+            if (conn) { giveUp?.cancel(); giveUp = null; letSleep() }
             else if (giveUp == null) giveUp = launch {
+                stayAwake()
                 delay(OFFLINE_GIVE_UP_MS)
                 // Giving up mid-print: say so, or a failed print would go unnoticed. Tapping it reopens the
                 // app, which restarts the monitor once it sees the printer again.
@@ -346,7 +349,7 @@ class PrintMonitorService : Service() {
         watcher?.cancel()
         client?.stop()
         client = null
-        wake?.takeIf { it.isHeld }?.release()
+        letSleep()
         super.onDestroy()
     }
 

@@ -282,12 +282,19 @@ class HubTest {
         val there = saved.copy(ip = "192.168.1.31", connId = "c2")
         val moved = Hub.relocate { listOf(there) }
         assertEquals("192.168.1.31", moved!!.ip)
+        assertEquals(saved, Hub.client.value!!.printer) // found, but not used until confirmed
+        Hub.moveTo(saved.copy(mainboardId = "other", ip = "192.168.1.99")) // not this printer: ignored
+        assertEquals(saved, Hub.client.value!!.printer)
+        Hub.moveTo(there)
         assertEquals(there, Hub.client.value!!.printer) // used from now on
+        Hub.moveTo(there) // already there: nothing to do
+        assertEquals(there, Hub.client.value!!.printer)
         // So far only a discovery reply says so, which anyone on the network can send: not saved yet.
         Hub.init(app) // next launch
         assertEquals(saved, Hub.client.value!!.printer)
         // Saved once the printer at the new address has identified itself over SDCP.
         assertEquals(there, Hub.relocate { listOf(there) })
+        Hub.moveTo(there)
         @Suppress("UNCHECKED_CAST")
         val identified = SdcpClient::class.java.getDeclaredField("_identified").apply { isAccessible = true }
             .get(Hub.client.value) as MutableStateFlow<Boolean>
@@ -312,5 +319,18 @@ class HubTest {
         Hub.scope.launch { throw IllegalStateException("boom") }
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(ShadowLog.getLogsForTag(Hub.TAG).any { it.throwable?.message == "boom" })
+    }
+
+    @Test
+    fun forgettingAPrinterForgetsItsStartChoices() {
+        val choices = StartChoices(1, autoLevel = false, timelapse = true)
+        Hub.pick(Printer("Shop", "192.168.1.20", "m1", "c1"))
+        Hub.rememberStart("m1", choices)
+        Hub.rememberStart("m2", choices) // another printer's stay
+        assertEquals(choices, Hub.startChoices("m1"))
+        Hub.forget()
+        assertNull(Hub.startChoices("m1"))
+        assertEquals(choices, Hub.startChoices("m2"))
+        Hub.forget() // nothing saved: nothing to remove
     }
 }

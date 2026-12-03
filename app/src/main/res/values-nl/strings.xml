@@ -268,6 +268,10 @@
     <string name="alert_paused">Print gepauzeerd</string>
     <string name="alert_stopped">Print gestopt</string>
     <string name="reason_tray_empty">Vak %1$s is leeg</string>
+    <string name="lost_body">Houdt de telefoon tot 2 minuten wakker als de printer niet antwoordt, om het op tijd te merken</string>
+    <string name="lost_confirm_title">Meldingen bij verloren contact aanzetten?</string>
+    <string name="lost_confirm_body">Om op tijd te merken dat de printer tijdens een print niet meer antwoordt, houdt de app de telefoon tot 2 minuten wakker zolang de printer onbereikbaar is. Dat kost een beetje batterij, en alleen dan.</string>
+    <string name="lost_confirm">Aanzetten</string>
     <string name="alert_lost">Contact met de printer verloren</string>
     <string name="alert_lost_body">%1$s antwoordt niet meer tijdens %2$s. Bewaking gepauzeerd, tik om opnieuw te verbinden.</string>
     <string name="channel_paused">Print gepauzeerd</string>
@@ -334,6 +338,9 @@
     <!-- Finding the printer at a new address (UX 3.2) -->
     <string name="find_again">Printer opnieuw zoeken</string>
     <string name="find_searching">Printer zoeken</string>
+    <string name="find_moved_title">Printer op een nieuw adres</string>
+    <string name="find_moved_ask">%1$s antwoordde op %2$s in plaats van %3$s. Het nieuwe adres gebruiken?</string>
+    <string name="find_use">Gebruiken</string>
     <string name="find_moved">Printer gevonden op het nieuwe adres, %1$s</string>
     <string name="find_none">Printer niet gevonden op dit netwerk</string>
     <string name="find_same">De printer antwoordt op hetzelfde adres; opnieuw verbinden</string>

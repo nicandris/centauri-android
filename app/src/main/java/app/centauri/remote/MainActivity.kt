@@ -410,11 +410,21 @@ private fun Shell(
         if (!connected) { delay(4000); value = true }
     }
     // Still unreachable after a few reconnects: maybe it got a new address, so look for it by mainboard id.
+    // Found elsewhere, it is only used once the user says so.
+    var movedTo by remember { mutableStateOf<Printer?>(null) }
     LaunchedEffect(offline) {
         val was = c.printer.ip
-        if (offline) Hub.relocate()?.takeIf { it.ip != was }?.let { p -> snack.say(res.getString(R.string.find_moved, p.ip)) }
+        if (offline) Hub.relocate()?.takeIf { it.ip != was }?.let { movedTo = it }
     }
     val printerName by c.name.collectAsStateWithLifecycle()
+    movedTo?.let { p ->
+        ConfirmDialog(
+            title = stringResource(R.string.find_moved_title),
+            body = stringResource(R.string.find_moved_ask, c.displayName(res, printerName), p.ip, c.printer.ip),
+            confirm = stringResource(R.string.find_use),
+            onConfirm = { Hub.moveTo(p); snack.say(res.getString(R.string.find_moved, p.ip)) },
+        ) { movedTo = null }
+    }
     var tab by rememberSaveable { mutableStateOf(Tab.Status) }
     // Prints shows History instead of Files.
     var history by rememberSaveable { mutableStateOf(false) }

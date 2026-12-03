@@ -249,7 +249,8 @@ private fun Offline(c: PrinterLink, onChangePrinter: () -> Unit) {
             onClick = {
                 val was = c.printer.ip
                 scope.launch {
-                    val p = Hub.relocate()
+                    // Asked for by tapping: a new address is used straight away.
+                    val p = Hub.relocate()?.also { if (it.ip != was) Hub.moveTo(it) }
                     snack.say(
                         when {
                             p == null -> res.getString(R.string.find_none)

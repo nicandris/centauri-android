@@ -207,4 +207,11 @@ class ProtocolTest {
         // A printer saved without an id can't be told apart from another one.
         assertNull(relocated(saved.copy(mainboardId = ""), listOf(moved.copy(mainboardId = ""))))
     }
+
+    @Test
+    fun aSearchShowsTheJobsWhoseTitleHasIt() {
+        assertTrue(matchesQuery("/local/ECC_0.4_benchy_PLA_0.2_1h.gcode", " Bench "))
+        assertTrue(matchesQuery("/local/anything.gcode", "  "))
+        assertFalse(matchesQuery("/local/ECC_0.4_benchy_PLA_0.2_1h.gcode", "PLA")) // the title, not the slicer's suffix
+    }
 }

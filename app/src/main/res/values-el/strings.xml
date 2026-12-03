@@ -268,6 +268,10 @@
     <string name="alert_paused">Η εκτύπωση σε παύση</string>
     <string name="alert_stopped">Η εκτύπωση διακόπηκε</string>
     <string name="reason_tray_empty">Η θήκη %1$s είναι άδεια</string>
+    <string name="lost_body">Κρατά το κινητό ξύπνιο έως 2 λεπτά όσο ο εκτυπωτής δεν απαντά, για να το καταλάβει εγκαίρως</string>
+    <string name="lost_confirm_title">Ενεργοποίηση ειδοποιήσεων απώλειας επαφής;</string>
+    <string name="lost_confirm_body">Για να καταλάβει εγκαίρως ότι ο εκτυπωτής σταμάτησε να απαντά κατά την εκτύπωση, η εφαρμογή κρατά το κινητό ξύπνιο έως 2 λεπτά όσο ο εκτυπωτής δεν είναι προσβάσιμος. Αυτό καταναλώνει λίγη μπαταρία, και μόνο τότε.</string>
+    <string name="lost_confirm">Ενεργοποίηση</string>
     <string name="alert_lost">Χάθηκε η επαφή με τον εκτυπωτή</string>
     <string name="alert_lost_body">Το %1$s σταμάτησε να απαντά κατά την εκτύπωση του %2$s. Η παρακολούθηση τέθηκε σε παύση, πατήστε για επανασύνδεση.</string>
     <string name="channel_paused">Παύση εκτύπωσης</string>
@@ -334,6 +338,9 @@
     <!-- Finding the printer at a new address (UX 3.2) -->
     <string name="find_again">Νέα αναζήτηση εκτυπωτή</string>
     <string name="find_searching">Αναζήτηση του εκτυπωτή</string>
+    <string name="find_moved_title">Ο εκτυπωτής σε νέα διεύθυνση</string>
+    <string name="find_moved_ask">Ο %1$s απάντησε στη διεύθυνση %2$s αντί για %3$s. Να χρησιμοποιηθεί η νέα διεύθυνση;</string>
+    <string name="find_use">Χρήση</string>
     <string name="find_moved">Ο εκτυπωτής βρέθηκε στη νέα του διεύθυνση, %1$s</string>
     <string name="find_none">Ο εκτυπωτής δεν βρέθηκε σε αυτό το δίκτυο</string>
     <string name="find_same">Ο εκτυπωτής απάντησε στην ίδια διεύθυνση· γίνεται επανασύνδεση</string>

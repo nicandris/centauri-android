@@ -340,10 +340,10 @@ fun FilesScreen(
                 FileList(
                     c, http, st, m, change.version, wide, storage, labs, onStorage = { usb = it == STORAGE_USB; selection = emptySet() },
                     selection, onSelection = { selection = it }, onPick = { picked = it },
-                    onDeleteSelected = {
+                    onDeleteSelected = { shown ->
                         // Never the file being printed.
-                        deleting = selection.filterNot { isPrinting(it, st) }
-                        if (deleting.size < selection.size) snack.say(printingKept)
+                        deleting = shown.filterNot { isPrinting(it, st) }
+                        if (deleting.size < shown.size) snack.say(printingKept)
                     },
                     selected = picked.takeIf { wide },
                 )
@@ -372,7 +372,7 @@ fun FilesScreen(
             onConfirm = {
                 change.run { c.deleteFiles(paths) }
                 if (picked?.path in paths) picked = null
-                selection = emptySet()
+                selection -= paths.toSet() // ticks a search hides stay ticked
             },
         ) { deleting = emptyList() }
     }
@@ -403,14 +403,16 @@ private fun FileList(
     c: PrinterLink, http: OkHttpClient, st: Status?, modifier: Modifier, version: Int, wide: Boolean,
     storage: String, labs: Set<Lab>, onStorage: (String) -> Unit,
     selection: Set<String>, onSelection: (Set<String>) -> Unit,
-    onPick: (PrinterFile) -> Unit, onDeleteSelected: () -> Unit, selected: PrinterFile?,
+    onPick: (PrinterFile) -> Unit, onDeleteSelected: (Set<String>) -> Unit, selected: PrinterFile?,
 ) {
     val ctx = LocalContext.current
     val res = LocalResources.current
     var query by rememberSaveable { mutableStateOf("") }
     val order by Hub.order.collectAsStateWithLifecycle()
     val attributes by c.attributes.collectAsStateWithLifecycle()
-    val selecting = selection.isNotEmpty()
+    // Ticks survive a search, but only the ticked rows it shows count (and get deleted).
+    val shownSelection = selection.filterTo(HashSet()) { matchesQuery(it, query) }
+    val selecting = shownSelection.isNotEmpty()
     val currentSelection by rememberUpdatedState(selection)
     fun toggle(path: String) = onSelection(if (path in selection) selection - path else selection + path)
     Column(modifier) {
@@ -419,10 +421,10 @@ private fun FileList(
                 Icon(painterResource(R.drawable.ic_close), stringResource(R.string.selection_clear))
             }
             Text(
-                pluralStringResource(R.plurals.files_selected, selection.size, selection.size),
+                pluralStringResource(R.plurals.files_selected, shownSelection.size, shownSelection.size),
                 Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
             )
-            IconButton(onClick = onDeleteSelected) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.file_delete)) }
+            IconButton(onClick = { onDeleteSelected(shownSelection) }) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.file_delete)) }
         }
         RefreshableList(
             source = c to storage, load = { c.files(storage) }, key = { it.path },
@@ -432,8 +434,7 @@ private fun FileList(
             // A ticked file that is gone from the printer leaves the selection.
             onLoaded = { files -> onSelection(currentSelection intersect files.mapTo(HashSet()) { it.path }) },
             header = {
-                // Ticks are for rows on screen: a search that hides some mustn't leave them marked for the delete.
-                listTools(query) { query = it; onSelection(emptySet()) }
+                listTools(query) { query = it }
                 if (Lab.USB_STORAGE in labs) item {
                     // A drive that isn't plugged in can't be picked, unless it was picked before it went away.
                     val usbOk = usbConnected(attributes) || storage == STORAGE_USB

@@ -25,6 +25,8 @@ class CentauriApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Hub.init(this)
+        // A new process knows nothing live yet: widgets left showing a print's progress and buttons say "open the app".
+        updateWidgets(this, Hub.client.value, null, connected = false, controls = false)
     }
 }
 
@@ -172,8 +174,8 @@ object Hub {
     }
 
     /**
-     * The saved printer stopped answering: look for its mainboard id on the network and switch to its
-     * new address (DHCP gave it another), saved once it proves to be that printer (see [adopt]).
+     * The saved printer stopped answering: look for its mainboard id on the network. At the same address it
+     * just reconnects; at a new one (DHCP gave it another) nothing changes until [moveTo] is called with it.
      * Returns where it answered; null when it didn't, or for the demo.
      */
     suspend fun relocate(find: suspend () -> List<Printer> = ::scan): Printer? {
@@ -183,11 +185,17 @@ object Hub {
         try {
             val p = relocated(c.printer, find()) ?: return null
             if (_client.value !== c) return null // switched printers meanwhile
-            if (p.ip == c.printer.ip) c.reconnect() else adopt(p)
+            if (p.ip == c.printer.ip) c.reconnect()
             return p
         } finally {
             _searching.value = false
         }
+    }
+
+    /** Use the address [relocate] found, saved once the printer there proves to be this one (see [adopt]). */
+    fun moveTo(p: Printer) {
+        val c = _client.value as? SdcpClient
+        if (c?.printer?.mainboardId == p.mainboardId && c.printer.ip != p.ip) adopt(p)
     }
 
     private suspend fun scan() = discover(broadcastTargets(app)) { lanDatagramSocket(lan) }
@@ -205,7 +213,9 @@ object Hub {
 
     fun forget() {
         _client.value?.shutdown()
-        prefs.edit { remove(KEY_IP); remove(KEY_NAME); remove(KEY_ID); remove(KEY_CONN) }
+        // Its remembered start choices go with it.
+        val id = prefs.getString(KEY_ID, null)
+        prefs.edit { remove(KEY_IP); remove(KEY_NAME); remove(KEY_ID); remove(KEY_CONN); if (id != null) remove(KEY_START + id) }
         use(null)
     }
 

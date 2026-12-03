@@ -168,6 +168,9 @@ enum class SortBy { NEWEST, OLDEST, NAME }
 data class ListOrder(val by: SortBy = SortBy.NEWEST, val unknownFirst: Boolean = true)
 
 /** The [items] whose job name contains [query] (any case), in [order]; by name ignores dates. */
+/** Whether the search [query] shows the job at [path]: its title contains it; a blank query shows all. */
+fun matchesQuery(path: String, query: String) = query.isBlank() || jobName(path).title.contains(query.trim(), ignoreCase = true)
+
 fun <T> arrange(
     items: List<T>, order: ListOrder, query: String, time: (T) -> Long, path: (T) -> String,
     locale: java.util.Locale = java.util.Locale.getDefault(),
@@ -176,7 +179,7 @@ fun <T> arrange(
     // Parsed once per item, not once per comparison.
     val titles = HashMap<T, String>()
     fun title(item: T) = titles.getOrPut(item) { jobName(path(item)).title }
-    val shown = if (q.isEmpty()) items else items.filter { title(it).contains(q, ignoreCase = true) }
+    val shown = if (q.isEmpty()) items else items.filter { title(it).contains(q, ignoreCase = true) } // as [matchesQuery]
     val unknown = compareBy<T> { clockUnset(time(it)) != order.unknownFirst }
     // By name: the language's own alphabet (accented letters beside their plain ones).
     val collator = java.text.Collator.getInstance(locale)
