@@ -1,0 +1,3 @@
+- Spool tags: a new look. The tag is drawn as an Elegoo spool in your filament's colour, with its type, temperatures and weight on it
+- Tap the spool, then hold a tag to the phone: one tap writes one tag, so no tag gets overwritten by accident
+- Color swatches next to the hex field; material and type side by side

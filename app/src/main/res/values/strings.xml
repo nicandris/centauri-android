@@ -461,8 +461,10 @@
     <string name="spool_max_temp">Nozzle max °C</string>
     <string name="spool_grams">%1$d g</string>
     <string name="spool_hold">Hold a blank NTAG213, 215 or 216 tag to the back of the phone.</string>
-    <string name="spool_written">Tag %1$d written. Hold another tag to write the same again.</string>
-    <string name="spool_failed">Couldn\'t write that tag. Hold it still until it beeps; locked tags can\'t be rewritten.</string>
+    <string name="spool_written">Tag %1$d written. Tap the spool to write another.</string>
+    <string name="spool_tap">Tap the spool, then hold a blank NTAG213, 215 or 216 tag to the back of the phone.</string>
+    <string name="spool_desc">%1$s spool, color #%2$s, %3$d g</string>
+    <string name="spool_failed">Couldn\'t write that tag. Tap the spool and hold the tag still until it beeps; locked tags can\'t be rewritten.</string>
     <string name="spool_fix">Check the color (6 hex digits) and the temperatures (150–400 °C, min up to max).</string>
     <string name="spool_no_nfc">This phone has no NFC.</string>
     <string name="spool_nfc_off">NFC is off.</string>
