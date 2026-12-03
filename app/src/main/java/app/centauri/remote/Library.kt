@@ -15,7 +15,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -627,6 +627,7 @@ private fun loadedTrays(c: PrinterLink): List<Tray> {
  * is busy it is read-only details (with Delete when [onDelete] is given).
  */
 @Composable
+@Suppress("ModifierParameter") // [scrollArea] is the scrolling part, not the whole body
 private fun StartPrintBody(
     c: PrinterLink, http: OkHttpClient, form: StartPrint, st: Status?, start: () -> Unit,
     onDelete: (() -> Unit)?, scrollArea: Modifier,
@@ -688,7 +689,9 @@ private fun StartPrintSheet(
     val form = rememberStartPrint(c, f, cached, st)
     val start = rememberStart(c, form) { onDismiss(); onStarted() }
     // Stays up while sending: leaving would cancel the request and its outcome would never show.
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !form.sending })
+    val sheet = rememberBottomSheetState(
+        SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded), confirmValueChange = { it != SheetValue.Hidden || !form.sending },
+    )
     ModalBottomSheet(onDismissRequest = { if (!form.sending) onDismiss() }, sheetState = sheet) {
         StartPrintBody(c, http, form, st, start, onDelete, Modifier.weight(1f, fill = false))
     }

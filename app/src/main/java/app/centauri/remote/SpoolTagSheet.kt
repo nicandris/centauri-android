@@ -43,11 +43,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -126,7 +128,7 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
     // null: nothing written since the last change; true: the last tag was written; false: it failed.
     var written by remember { mutableStateOf<Boolean?>(null) }
     // Tags written since the form opened: the status counts them, so a second success doesn't look like the first.
-    var count by rememberSaveable { mutableStateOf(0) }
+    var count by rememberSaveable { mutableIntStateOf(0) }
     val min = minTemp.toIntOrNull()
     val max = maxTemp.toIntOrNull()
     val rgb = color.takeIf { it.length == 6 }?.toIntOrNull(16)
@@ -364,7 +366,7 @@ private fun Spool(tag: SpoolTag, state: TagWrite, modifier: Modifier) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpoolTagSheet(start: SpoolTag, onDismiss: () -> Unit) =
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
         SpoolTagForm(start, PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp))
     }
 

@@ -461,7 +461,7 @@
     <string name="spool_max_temp">Nozzle max °C</string>
     <string name="spool_grams">%1$d g</string>
     <string name="spool_hold">Hold a blank NTAG213, 215 or 216 tag to the back of the phone.</string>
-    <string name="spool_written">Tag %1$d written. Tap the spool to write another.</string>
+    <string name="spool_written">Written: tag %1$d. Tap the spool to write another.</string>
     <string name="spool_tap">Tap the spool, then hold a blank NTAG213, 215 or 216 tag to the back of the phone.</string>
     <string name="spool_desc">%1$s spool, color #%2$s, %3$d g</string>
     <string name="spool_failed">Couldn\'t write that tag. Tap the spool and hold the tag still until it beeps; locked tags can\'t be rewritten.</string>

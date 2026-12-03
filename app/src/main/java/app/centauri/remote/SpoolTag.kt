@@ -101,7 +101,7 @@ fun writeSpoolTag(data: ByteArray, transceive: (ByteArray) -> ByteArray) {
     val lastUserPage = transceive(byteArrayOf(0x60)).takeIf { it.size == 8 && it[2] == 0x04.toByte() }?.let { NTAG_LAST_USER_PAGE[it[6]] }
         ?: error("Not an NTAG213, 215 or 216")
     check(SpoolTag.FIRST_PAGE + pages - 1 <= lastUserPage) { "The data doesn't fit the tag" }
-    repeat(pages) { i -> transceive(byteArrayOf(0xA2.toByte(), (SpoolTag.FIRST_PAGE + i).toByte()) + data.copyOfRange(4 * i, 4 * i + 4)) }
+    repeat(pages) { i -> val _ = transceive(byteArrayOf(0xA2.toByte(), (SpoolTag.FIRST_PAGE + i).toByte()) + data.copyOfRange(4 * i, 4 * i + 4)) }
     val back = (0 until pages step 4).flatMap { i -> transceive(byteArrayOf(0x30, (SpoolTag.FIRST_PAGE + i).toByte())).take(16) }
     check(back.take(data.size) == data.toList()) { "The tag read back different data" }
 }

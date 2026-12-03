@@ -442,7 +442,7 @@
     <string name="spool_max_temp">Nozzle max °C</string>
     <string name="spool_grams">%1$d g</string>
     <string name="spool_hold">Houd een lege NTAG213-, 215- of 216-tag tegen de achterkant van de telefoon.</string>
-    <string name="spool_written">Tag %1$d geschreven. Tik op de spoel om er nog een te schrijven.</string>
+    <string name="spool_written">Geschreven: tag %1$d. Tik op de spoel om er nog een te schrijven.</string>
     <string name="spool_tap">Tik op de spoel en houd dan een lege NTAG213-, 215- of 216-tag tegen de achterkant van de telefoon.</string>
     <string name="spool_desc">Spoel %1$s, kleur #%2$s, %3$d g</string>
     <string name="spool_failed">Kon die tag niet schrijven. Tik op de spoel en houd de tag stil tot de piep; vergrendelde tags kunnen niet opnieuw worden beschreven.</string>

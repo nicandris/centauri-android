@@ -442,7 +442,7 @@
     <string name="spool_max_temp">Ακροφύσιο μέγ. °C</string>
     <string name="spool_grams">%1$d g</string>
     <string name="spool_hold">Κρατήστε μια κενή ετικέτα NTAG213, 215 ή 216 στο πίσω μέρος του τηλεφώνου.</string>
-    <string name="spool_written">Η ετικέτα %1$d γράφτηκε. Πατήστε το καρούλι για να γράψετε άλλη.</string>
+    <string name="spool_written">Γράφτηκε: ετικέτα %1$d. Πατήστε το καρούλι για να γράψετε άλλη.</string>
     <string name="spool_tap">Πατήστε το καρούλι και μετά κρατήστε μια κενή ετικέτα NTAG213, 215 ή 216 στο πίσω μέρος του τηλεφώνου.</string>
     <string name="spool_desc">Καρούλι %1$s, χρώμα #%2$s, %3$d g</string>
     <string name="spool_failed">Η ετικέτα δεν γράφτηκε. Πατήστε το καρούλι και κρατήστε την ετικέτα ακίνητη μέχρι τον ήχο· οι κλειδωμένες ετικέτες δεν ξαναγράφονται.</string>

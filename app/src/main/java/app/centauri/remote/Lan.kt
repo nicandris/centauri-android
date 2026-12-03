@@ -55,7 +55,7 @@ class LanTracker {
 }
 
 /** A UDP socket on [network], for discovery; left on the default route if binding fails. */
-fun lanDatagramSocket(network: Network?): DatagramSocket = DatagramSocket().also { s -> runCatching { network?.bindSocket(s) } }
+fun lanDatagramSocket(network: Network?): DatagramSocket = DatagramSocket().also { s -> val _ = runCatching { network?.bindSocket(s) } }
 
 /** OkHttp's sockets, opened on [network] when it names one (see [LanTracker]). */
 class LanSocketFactory(private val network: () -> Network?) : SocketFactory() {
