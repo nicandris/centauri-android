@@ -13,6 +13,7 @@ A native app to watch and control an <b>Elegoo Centauri Carbon</b> 3D printer fr
 <li>Notifications: progress with Pause/Resume and Stop, and an alert with a camera photo when a print finishes, pauses, stops or fails, with the reason when the printer reports one (filament ran out, jam, print came loose...); a first-layer snapshot, a reminder before the end, and an alert if the printer stops answering</li>
 <li>Home-screen widgets, a chamber light tile, launcher shortcuts, and an alarm for when a print ends</li>
 <li>Demo mode: try every screen with a simulated printer</li>
+<li>A banner when a newer version is out: the app asks GitHub once when it opens (can be turned off in Settings)</li>
 <li>Tablet and foldable layouts; GitHub colours, light and dark; English, Dutch and Greek</li>
 <li>Labs, off until switched on: skip preheating and stop filament feed, USB drive, timelapses, and Canvas spool tags (write NTAG213/215/216 filament tags over NFC)</li>
 </ul>

@@ -140,6 +140,8 @@ fun App(open: OpenRequest? = null) {
     val c by Hub.client.collectAsStateWithLifecycle()
     val notify by Hub.notifications.collectAsStateWithLifecycle()
     val presets by Hub.presets.collectAsStateWithLifecycle()
+    val version = appVersion()
+    LaunchedEffect(Unit) { Hub.checkForUpdateAtStart(version, LATEST_RELEASE_URL) }
     c?.let { MainScreen(it, Hub.http, notify, presets, onChangePrinter = Hub::forget, open = open) }
         ?: WelcomeScreen(onPick = Hub::pick, onDemo = Hub::startDemo)
 }
@@ -423,6 +425,7 @@ private fun Shell(
             Destination.STOP -> { tab = Tab.Status; screen = Screen.Tabs; stopAsked = true }
         }
     }
+    val update by Hub.update.collectAsStateWithLifecycle()
     val labs by Hub.labs.collectAsStateWithLifecycle()
     val spoolTab by Hub.spoolTab.collectAsStateWithLifecycle()
     // The spool tag tab only while its lab and its Settings switch are both on; if it goes, so does the selection.
@@ -525,6 +528,7 @@ private fun Shell(
                             )
                             // The Status tab has its own, fuller offline view.
                             if (offline && shownTab != Tab.Status) OfflineBanner(c)
+                            update?.let { UpdateBanner(it) }
                         }
                     },
                     bottomBar = {
@@ -591,6 +595,19 @@ private fun OfflineBanner(c: PrinterLink) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.offline_title), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = c::reconnect) { Text(stringResource(R.string.retry)) }
+        }
+    }
+}
+
+/** A newer release is on GitHub: open its page, or hide the banner until the one after it. */
+@Composable
+private fun UpdateBanner(u: UpdateCheck.Available) {
+    val open = rememberOpenLink()
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.update_available, u.version), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { open(u.page ?: RELEASES_URL) }) { Text(stringResource(R.string.update_open)) }
+            IconButton(onClick = Hub::dismissUpdate) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.update_dismiss)) }
         }
     }
 }

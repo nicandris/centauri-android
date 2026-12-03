@@ -84,6 +84,15 @@ object Hub {
     /** A bottom-bar tab for writing spool tags, while that lab is on; off by default. */
     val spoolTab: StateFlow<Boolean> = _spoolTab.asStateFlow()
 
+    private val _updateCheck = MutableStateFlow(true)
+    /** Ask GitHub for a newer version when the app starts; on by default. */
+    val updateCheck: StateFlow<Boolean> = _updateCheck.asStateFlow()
+    private val _update = MutableStateFlow<UpdateCheck.Available?>(null)
+    /** A newer release the start-up check found and the user hasn't dismissed; null otherwise. */
+    val update: StateFlow<UpdateCheck.Available?> = _update.asStateFlow()
+    /** The start-up check runs once per process, not on every rotation. */
+    internal var updateChecked = false
+
     private val _searching = MutableStateFlow(false)
     /** [relocate] is looking for the printer. */
     val searching: StateFlow<Boolean> = _searching.asStateFlow()
@@ -119,6 +128,7 @@ object Hub {
             ?.mapNotNull { n -> Notice.entries.firstOrNull { it.name == n } }?.toSet() ?: Notice.defaults
         _dynamicColor.value = prefs.getBoolean(KEY_DYNAMIC_COLOR, false)
         _spoolTab.value = prefs.getBoolean(KEY_SPOOL_TAB, false)
+        _updateCheck.value = prefs.getBoolean(KEY_UPDATE_CHECK, true)
         _order.value = ListOrder(
             SortBy.entries.firstOrNull { it.name == prefs.getString(KEY_SORT, null) } ?: SortBy.NEWEST,
             prefs.getBoolean(KEY_UNKNOWN_FIRST, true),
@@ -226,6 +236,26 @@ object Hub {
         _spoolTab.value = on
     }
 
+    fun setUpdateCheck(on: Boolean) {
+        prefs.edit { putBoolean(KEY_UPDATE_CHECK, on) }
+        _updateCheck.value = on
+        if (!on) _update.value = null
+    }
+
+    /** Once per process and only while [updateCheck] is on: puts a newer release in [update], unless that one was dismissed. */
+    suspend fun checkForUpdateAtStart(current: String, url: String) {
+        if (updateChecked || !_updateCheck.value) return
+        updateChecked = true
+        _update.value = (checkForUpdate(http, current, url) as? UpdateCheck.Available)
+            ?.takeIf { it.version != prefs.getString(KEY_UPDATE_DISMISSED, null) }
+    }
+
+    /** Hides the banner until a newer release than this one comes out. */
+    fun dismissUpdate() {
+        _update.value?.let { prefs.edit { putString(KEY_UPDATE_DISMISSED, it.version) } }
+        _update.value = null
+    }
+
     fun setOrder(order: ListOrder) {
         prefs.edit { putString(KEY_SORT, order.by.name); putBoolean(KEY_UNKNOWN_FIRST, order.unknownFirst) }
         _order.value = order
@@ -263,4 +293,6 @@ object Hub {
     private const val KEY_CONN = "conn"
     private const val KEY_NOTIFY = "notify"
     private const val KEY_PRESETS = "presets"
+    private const val KEY_UPDATE_CHECK = "updateCheck"
+    private const val KEY_UPDATE_DISMISSED = "updateDismissed"
 }

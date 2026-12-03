@@ -122,7 +122,7 @@ fun AboutScreen(firmware: String, onBack: () -> Unit) {
     }
 }
 
-/** "Check for updates": asks GitHub only when tapped, never on its own. */
+/** "Check for updates": asks GitHub when tapped (the start-up check is [Hub.checkForUpdateAtStart]). */
 @Composable
 private fun UpdateRow(version: String, open: (String) -> Unit) {
     val scope = rememberCoroutineScope()

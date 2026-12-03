@@ -13,6 +13,7 @@ Een native app om een <b>Elegoo Centauri Carbon</b> 3D-printer vanaf je telefoon
 <li>Meldingen: voortgang met Pauzeren/Hervatten en Stoppen, en een melding met camerafoto als een print klaar is, pauzeert, stopt of mislukt, met de reden als de printer die geeft (filament op, verstopping, print losgekomen...); een foto na de eerste laag, een herinnering voor het einde, en een melding als de printer niet meer antwoordt</li>
 <li>Widgets op het startscherm, een tegel voor de kamerverlichting, snelkoppelingen, en een wekker voor het einde van een print</li>
 <li>Demomodus: probeer elk scherm met een gesimuleerde printer</li>
+<li>Een balk als er een nieuwere versie is: de app vraagt het GitHub één keer bij het openen (uit te zetten in Instellingen)</li>
 <li>Indelingen voor tablets en vouwbare telefoons; GitHub-kleuren, licht en donker; Engels, Nederlands en Grieks</li>
 <li>Labs, uit tot je ze aanzet: voorverwarmen overslaan en filamenttoevoer stoppen, USB-stick, timelapses, en Canvas-spoeltags (NTAG213/215/216-filamenttags schrijven via NFC)</li>
 </ul>

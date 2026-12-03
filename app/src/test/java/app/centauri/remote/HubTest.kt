@@ -149,6 +149,47 @@ class HubTest {
     }
 
     @Test
+    fun theStartUpCheckRunsOnceAndRemembersADismissal() = kotlinx.coroutines.runBlocking {
+        val server = mockwebserver3.MockWebServer().apply { start() }
+        val url = server.url("/latest").toString()
+        fun release(tag: String) = mockwebserver3.MockResponse(
+            body = """{"tag_name":"v$tag","html_url":"https://github.com/nicandris/centauri-android/releases/tag/v$tag"}""",
+        )
+        saved.edit().remove("updateCheck").remove("updateDismissed").commit()
+        Hub.init(app)
+        assertTrue(Hub.updateCheck.value)
+        Hub.updateChecked = false
+        server.enqueue(release("1.0.0"))
+        Hub.checkForUpdateAtStart("0.9.13", url)
+        assertEquals("1.0.0", Hub.update.value?.version)
+        // Once per process: a second start (a rotation) asks nothing.
+        Hub.checkForUpdateAtStart("0.9.13", url)
+        assertEquals(1, server.requestCount)
+        // A dismissed release stays hidden on the next start; a newer one shows.
+        Hub.dismissUpdate()
+        assertNull(Hub.update.value)
+        Hub.dismissUpdate()
+        Hub.updateChecked = false
+        server.enqueue(release("1.0.0"))
+        Hub.checkForUpdateAtStart("0.9.13", url)
+        assertNull(Hub.update.value)
+        Hub.updateChecked = false
+        server.enqueue(release("1.0.1"))
+        Hub.checkForUpdateAtStart("0.9.13", url)
+        assertEquals("1.0.1", Hub.update.value?.version)
+        // Switched off: the banner goes, the choice is kept and GitHub isn't asked.
+        Hub.setUpdateCheck(false)
+        assertNull(Hub.update.value)
+        Hub.init(app)
+        assertFalse(Hub.updateCheck.value)
+        Hub.updateChecked = false
+        Hub.checkForUpdateAtStart("0.9.13", url)
+        assertEquals(3, server.requestCount)
+        Hub.setUpdateCheck(true)
+        server.close()
+    }
+
+    @Test
     fun labsStartOffPersistAndForgetRetiredOnes() {
         Lab.entries.forEach { Hub.setLab(it, false) }
         Hub.init(app)
