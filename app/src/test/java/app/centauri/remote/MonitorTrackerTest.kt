@@ -85,8 +85,8 @@ class MonitorTrackerTest {
         var on = Notice.defaults
         val t = MonitorTracker({ on }, { 600 })
         t.next(job(layer = 1, elapsed = 0), true)
-        // Off by default: the first-layer check and the time-left alert.
-        assertEquals(MonitorStep(), t.next(job(layer = FIRST_LAYER_CHECK, elapsed = 3000), true).copy(repost = false))
+        // On by default: the first-layer check (as on Home Assistant); off: the time-left alert.
+        assertEquals(MonitorStep(firstLayer = true), t.next(job(layer = FIRST_LAYER_CHECK, elapsed = 3000), true).copy(repost = false))
         on = Notice.defaults - Notice.PAUSED
         assertNull(t.next(job(PrintState.PAUSED), true).alert)
         on = Notice.defaults - Notice.COMPLETED
@@ -94,7 +94,7 @@ class MonitorTrackerTest {
         assertEquals(MonitorStep(stop = true, finished = true), t.next(job(PrintState.COMPLETE), true).copy(repost = false))
         on = Notice.defaults
         assertEquals(R.string.alert_stopped, MonitorTracker({ on }).run { next(job(), true); next(job(PrintState.STOPPED), true).alert })
-        assertEquals(setOf(Notice.TIME_LEFT, Notice.FIRST_LAYER), Notice.entries.toSet() - Notice.defaults)
+        assertEquals(setOf(Notice.TIME_LEFT), Notice.entries.toSet() - Notice.defaults)
     }
 
     @Test

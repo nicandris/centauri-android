@@ -44,7 +44,9 @@ private const val FIRST_LAYER_ID = 4
 private const val OFFLINE_GIVE_UP_MS = 2 * 60_000L
 private const val SNAPSHOT_TIMEOUT_MS = 10_000L
 private const val SNAPSHOT_MAX_WIDTH = 960
-private const val SNAPSHOT_LIGHT_MS = 3 * 60_000L
+private const val SNAPSHOT_LIGHT_MS = 2 * 60_000L
+// A pause that ends by itself within this long gets no alert (a resume cancels the pending one).
+private const val PAUSE_SETTLE_MS = 15_000L
 private const val LIGHT_SETTLE_MS = 1_500L
 
 /** The layer whose start means the first layer is down, for the first-layer check. */
@@ -65,7 +67,7 @@ enum class Notice(val channel: String, @StringRes val label: Int, val onByDefaul
     STOPPED("stopped", R.string.channel_stopped),
     LOST("lost", R.string.channel_lost),
     TIME_LEFT("time_left", R.string.channel_time_left, onByDefault = false),
-    FIRST_LAYER("first_layer", R.string.channel_first_layer, onByDefault = false);
+    FIRST_LAYER("first_layer", R.string.channel_first_layer);
 
     companion object {
         val defaults = entries.filter { it.onByDefault }.toSet()
@@ -258,11 +260,12 @@ class PrintMonitorService : Service() {
                 val post = { quiet: Boolean ->
                     nm.notify(ALERT_ID, alert(this@PrintMonitorService, st, title, file, picture, reason, quiet))
                 }
-                post(false)
                 // A camera frame, and why it stopped (runout, jam, came loose…, only in the job's history
                 // details), arrive later and fill in the alert without buzzing again. A newer alert replaces them.
                 lookup?.cancel()
                 lookup = launch {
+                    if (title == R.string.alert_paused) delay(PAUSE_SETTLE_MS)
+                    post(false)
                     launch {
                         val lit = title != R.string.alert_stopped
                         if (lit && lightForSnapshot(c, st)) delay(LIGHT_SETTLE_MS) // the camera's exposure catches up
@@ -273,9 +276,12 @@ class PrintMonitorService : Service() {
                             if (title == R.string.alert_finished) Hub.finishFrame.value = st.print.taskId to it
                         }
                     }
-                    if (title != R.string.alert_finished && st.print.taskId.isNotEmpty()) {
-                        val code = orNull { c.taskDetails(st.print.taskId) }?.errorReason ?: 0
-                        errorReasonLabel(resources, code)?.let { reason = it; post(true) }
+                    if (title != R.string.alert_finished) {
+                        val code = st.print.taskId.takeIf { it.isNotEmpty() }?.let { orNull { c.taskDetails(it) }?.errorReason } ?: 0
+                        // A runout pause leaves the history reason at "ok"; an empty Canvas tray says it.
+                        val why = errorReasonLabel(resources, code)
+                            ?: emptyActiveTray(c.canvas.value)?.takeIf { title == R.string.alert_paused }?.let { getString(R.string.reason_tray_empty, it.label) }
+                        why?.let { reason = it; post(true) }
                     }
                 }
             }
@@ -327,6 +333,15 @@ internal fun openApp(ctx: Context): PendingIntent =
 /** A notification button, by default handled by [PrintActionReceiver]; [auth] needs the phone unlocked. */
 private fun action(ctx: Context, what: String, label: Int, icon: Int, auth: Boolean = false, intent: PendingIntent = actionIntent(ctx, what)) =
     NotificationCompat.Action.Builder(icon, ctx.getString(label), intent).setAuthenticationRequired(auth).build()
+
+/** Opens the app's fullscreen camera, to look at what an alert is about. */
+private fun cameraAction(ctx: Context) = NotificationCompat.Action.Builder(
+    R.drawable.ic_fullscreen, ctx.getString(R.string.camera),
+    PendingIntent.getActivity(ctx, 0, openIntent(ctx, Destination.CAMERA), PendingIntent.FLAG_IMMUTABLE),
+).build()
+
+/** The Canvas tray feeding the job when the printer reports it empty; null otherwise. */
+internal fun emptyActiveTray(cv: Canvas?): Tray? = cv?.trays?.firstOrNull { cv.isActive(it) }?.takeUnless { it.loaded }
 
 /** Stop opens the app's own confirmation ([Destination.STOP]), only with the phone unlocked: one tap in the shade can't end a print. */
 private fun stopAction(ctx: Context) = NotificationCompat.Action.Builder(
@@ -468,9 +483,10 @@ internal fun alert(
     }
     val b = alertBuilder(ctx, ctx.getString(title), text, noticeFor(title).channel).setOnlyAlertOnce(quiet)
     picture?.let { b.setStyle(pictureStyle(it, text)) }
-    // Paused for a filament runout: resume once the new spool is in.
+    // Paused for a filament runout: resume once the new spool is in. An error may leave the job running: pause it.
     if (title == R.string.alert_paused) b.addAction(action(ctx, ACTION_RESUME, R.string.resume, R.drawable.ic_play))
-    return b.build()
+    if (noticeFor(title) == Notice.ERROR) b.addAction(action(ctx, ACTION_PAUSE, R.string.pause, R.drawable.ic_pause))
+    return b.addAction(cameraAction(ctx)).build()
 }
 
 // One copy of the picture: collapsed, it shows as the thumbnail.
@@ -494,6 +510,7 @@ internal fun firstLayerAlert(ctx: Context, file: String, picture: Bitmap?): Noti
     val b = alertBuilder(ctx, ctx.getString(R.string.alert_first_layer), text, Notice.FIRST_LAYER.channel)
         .addAction(action(ctx, ACTION_LOOKS_GOOD, R.string.action_looks_good, R.drawable.ic_check_circle))
         .addAction(stopAction(ctx))
+        .addAction(cameraAction(ctx))
     picture?.let { b.setStyle(pictureStyle(it, text)) }
     return b.build()
 }

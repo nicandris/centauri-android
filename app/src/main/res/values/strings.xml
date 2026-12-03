@@ -280,6 +280,7 @@
     <string name="alert_paused">Print paused</string>
     <string name="alert_stopped">Print stopped</string>
     <string name="alert_reason_body" translatable="false">%1$s · %2$s</string>
+    <string name="reason_tray_empty">Tray %1$s is empty</string>
     <string name="alert_lost">Lost contact with the printer</string>
     <string name="alert_lost_body">%1$s stopped answering during %2$s. Monitoring paused, tap to reconnect.</string>
     <string name="channel_paused">Print paused</string>
