@@ -20,7 +20,7 @@ Screenshots are from the built-in demo mode, so you can try the app without a pr
 - **Pause, resume and stop**, with confirmation
 - **Control**: nozzle and bed targets, speed modes, fans, presets, homing, moving the axes
 - **Files**: search, sort, thumbnails; start a print (plate side, auto-leveling, timelapse, Canvas tray); delete
-- **History**: how each print ended and why one failed; print again, remove entries
+- **History** (beside Files, under one Prints tab): how each print ended and why one failed; print again, remove entries
 - **Canvas**: each tray's filament and colour, which one is feeding, which tray a print uses
 - **Notifications**: progress with Pause/Resume and Stop, alerts with a camera photo, a first-layer
   snapshot, a reminder before the end, lost contact

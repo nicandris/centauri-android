@@ -39,6 +39,7 @@
     <!-- Navigation -->
     <string name="tab_status">Status</string>
     <string name="tab_files">Bestanden</string>
+    <string name="tab_prints">Prints</string>
     <string name="tab_history">Geschiedenis</string>
     <string name="menu_change_printer">Andere printer</string>
     <string name="back">Terug</string>
