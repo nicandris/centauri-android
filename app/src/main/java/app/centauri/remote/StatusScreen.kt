@@ -315,7 +315,7 @@ fun CameraView(
         scale = s.coerceIn(1f, 4f)
         pan = Offset(clampPan(by.x, scale, box.width.toFloat()), clampPan(by.y, scale, box.height.toFloat()))
     }
-    val zoom = rememberTransformableState { change, move, _ -> zoomTo(scale * change, pan + move) }
+    val zoom = rememberTransformableState { _, change, move, _ -> zoomTo(scale * change, pan + move) }
     val surface: @Composable (Modifier) -> Unit = { m ->
         Box(
             m.onSizeChanged { box = it }

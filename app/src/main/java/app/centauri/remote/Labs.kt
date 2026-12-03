@@ -61,11 +61,10 @@ fun LabsScreen(on: Set<Lab>, firmware: String, onToggle: (Lab, Boolean) -> Unit,
             Lab.entries.forEach { lab ->
                 val enabled = lab in on
                 ListItem(
-                    headlineContent = { Text(stringResource(lab.title)) },
                     supportingContent = { Text(stringResource(lab.body)) },
                     trailingContent = { Switch(enabled, onCheckedChange = null) },
                     modifier = Modifier.toggleable(enabled, role = Role.Switch) { onToggle(lab, it) },
-                )
+                ) { Text(stringResource(lab.title)) }
                 // Labs exist to get hardware confirmation, so each one asks for it.
                 val spoken = stringResource(R.string.lab_feedback) + ": " + stringResource(lab.title)
                 TextButton(

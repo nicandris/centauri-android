@@ -142,7 +142,6 @@ fun SettingsScreen(
         Column(Modifier.fillMaxSize().padding(pad).readableWidth().verticalScroll(rememberScrollState())) {
             Section(R.string.section_printer)
             ListItem(
-                headlineContent = { Text(c.displayName(res, printerName)) },
                 trailingContent = { Icon(painterResource(R.drawable.ic_edit), null) },
                 modifier = Modifier.clickable(
                     enabled = connected, onClickLabel = stringResource(R.string.rename_printer), role = Role.Button,
@@ -153,11 +152,10 @@ fun SettingsScreen(
                         else stringResource(R.string.ip_state, c.printer.ip, stringResource(if (connected) R.string.connected else R.string.not_connected)),
                     )
                 },
-            )
+            ) { Text(c.displayName(res, printerName)) }
             ListItem(
-                headlineContent = { Text(stringResource(R.string.menu_change_printer)) },
                 modifier = Modifier.clickable(onClick = onChangePrinter),
-            )
+            ) { Text(stringResource(R.string.menu_change_printer)) }
             val attrs by c.attributes.collectAsStateWithLifecycle()
             val clock by c.clock.collectAsStateWithLifecycle()
             val clockLabel = stringResource(R.string.detail_clock)
@@ -190,10 +188,9 @@ fun SettingsScreen(
 
             Section(R.string.section_app)
             ListItem(
-                headlineContent = { Text(stringResource(R.string.section_notifications)) },
                 supportingContent = { Text(stringResource(if (notify) R.string.notifications_row_body else R.string.notifications_off)) },
                 modifier = Modifier.clickable(role = Role.Button) { notificationsOpen = true },
-            )
+            ) { Text(stringResource(R.string.section_notifications)) }
             val dynamicColor by Hub.dynamicColor.collectAsStateWithLifecycle()
             SwitchRow(
                 stringResource(R.string.dynamic_color_title), stringResource(R.string.dynamic_color_body), dynamicColor,
@@ -207,23 +204,20 @@ fun SettingsScreen(
             )
             val labs by Hub.labs.collectAsStateWithLifecycle()
             if (Lab.SPOOL_TAG in labs) ListItem(
-                headlineContent = { Text(stringResource(R.string.spool_tag_write)) },
                 supportingContent = { Text(stringResource(R.string.spool_tag_row_body)) },
                 modifier = Modifier.clickable(role = Role.Button) { spoolTag = true },
-            )
+            ) { Text(stringResource(R.string.spool_tag_write)) }
             if (Lab.SPOOL_TAG in labs) {
                 val spoolTab by Hub.spoolTab.collectAsStateWithLifecycle()
                 SwitchRow(stringResource(R.string.spool_tab_title), stringResource(R.string.spool_tab_body), spoolTab, onChange = Hub::setSpoolTab)
             }
             ListItem(
-                headlineContent = { Text(stringResource(R.string.menu_labs)) },
                 supportingContent = { Text(stringResource(R.string.labs_row_body)) },
                 modifier = Modifier.clickable(role = Role.Button, onClick = onLabs),
-            )
+            ) { Text(stringResource(R.string.menu_labs)) }
             ListItem(
-                headlineContent = { Text(stringResource(R.string.menu_about)) },
                 modifier = Modifier.clickable(role = Role.Button, onClick = onAbout),
-            )
+            ) { Text(stringResource(R.string.menu_about)) }
         }
     }
     SettingsDialogs(c, null, emptyList(), dialog, onSavePreset = {}) { dialog = null }
@@ -245,10 +239,9 @@ private fun LanguageRow() {
     var open by remember { mutableStateOf(false) }
     Box {
         ListItem(
-            headlineContent = { Text(stringResource(R.string.language_title)) },
             supportingContent = { Text(stringResource(LANGUAGE_NAMES[LANGUAGES.indexOf(current)])) },
             modifier = Modifier.clickable(role = Role.Button) { open = true },
-        )
+        ) { Text(stringResource(R.string.language_title)) }
         DropdownMenu(open, { open = false }) {
             LANGUAGES.forEachIndexed { i, tag ->
                 DropdownMenuItem(
@@ -298,11 +291,10 @@ fun ControlScreen(
             )
         }
         ListItem(
-            headlineContent = { Text(stringResource(R.string.preset_save_current)) },
             supportingContent = { Text(stringResource(R.string.preset_save_current_body)) },
             leadingContent = { Icon(painterResource(R.drawable.ic_add), null) },
             modifier = Modifier.clickable { dialog = SettingsDialog.SavePreset },
-        )
+        ) { Text(stringResource(R.string.preset_save_current)) }
 
         Section(R.string.section_temperature)
         TempRow(R.string.nozzle_target, st.nozzleTarget) { dialog = nozzleDialog(c, st) }
@@ -310,10 +302,9 @@ fun ControlScreen(
 
         Section(R.string.section_print)
         ListItem(
-            headlineContent = { Text(stringResource(R.string.print_speed)) },
             supportingContent = { Text(speedLabel(res, st.print.speedPct)) },
             modifier = Modifier.clickable { dialog = SettingsDialog.Speed(st.print.speedPct) },
-        )
+        ) { Text(stringResource(R.string.print_speed)) }
         SwitchRow(stringResource(R.string.chamber_light), null, st.light) { command(c.setLight(it)) }
 
         Section(R.string.section_fans)
@@ -322,23 +313,21 @@ fun ControlScreen(
         Section(R.string.section_motion)
         val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         ListItem(
-            headlineContent = { Text(stringResource(R.string.home_axes)) },
             supportingContent = {
                 Text(stringResource(if (st.idle) R.string.home_axes_body else R.string.home_axes_idle_only))
             },
             colors = if (st.idle) ListItemDefaults.colors()
             else ListItemDefaults.colors(headlineColor = dim, supportingColor = dim),
             modifier = Modifier.clickable(enabled = st.idle) { dialog = SettingsDialog.Home },
-        )
+        ) { Text(stringResource(R.string.home_axes)) }
         ListItem(
-            headlineContent = { Text(stringResource(R.string.move_axes)) },
             supportingContent = {
                 Text(stringResource(if (st.idle) R.string.move_axes_body else R.string.home_axes_idle_only))
             },
             colors = if (st.idle) ListItemDefaults.colors()
             else ListItemDefaults.colors(headlineColor = dim, supportingColor = dim),
             modifier = Modifier.clickable(enabled = st.idle) { dialog = SettingsDialog.Jog },
-        )
+        ) { Text(stringResource(R.string.move_axes)) }
     }
     // A temperature dialog is rebuilt from the status of the moment, so its "Now … °C" keeps up; what was typed is its own state.
     val shown = (dialog as? SettingsDialog.Temperature)?.let { d -> st?.let { if (d.nozzle) nozzleDialog(c, it) else bedDialog(c, it) } } ?: dialog
@@ -418,13 +407,12 @@ private fun SettingsDialogs(
 @Composable
 private fun PresetRow(p: Preset, res: android.content.res.Resources, onApply: () -> Unit, onDelete: (() -> Unit)? = null) {
     ListItem(
-        headlineContent = { Text(p.name) },
         supportingContent = { Text(p.summary(res)) },
         trailingContent = onDelete?.let {
             { IconButton(onClick = it) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.preset_delete)) } }
         },
         modifier = Modifier.clickable(onClick = onApply),
-    )
+    ) { Text(p.name) }
 }
 
 @Composable
@@ -565,11 +553,10 @@ private fun NotificationSettingsScreen(notify: Boolean, onBack: () -> Unit) {
                     val enabled = notify && Notice.TIME_LEFT in notices
                     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.remind_title)) },
                         supportingContent = { Text(res.getString(R.string.remind_minutes, remindBefore)) },
                         colors = if (enabled) ListItemDefaults.colors() else ListItemDefaults.colors(headlineColor = dim, supportingColor = dim),
                         modifier = Modifier.clickable(enabled = enabled, role = Role.Button) { remindMenu = true },
-                    )
+                    ) { Text(stringResource(R.string.remind_title)) }
                     DropdownMenu(remindMenu, { remindMenu = false }) {
                         REMIND_CHOICES.forEach { minutes ->
                             DropdownMenuItem(
@@ -584,10 +571,9 @@ private fun NotificationSettingsScreen(notify: Boolean, onBack: () -> Unit) {
             }
             // Sound, vibration and lock-screen visibility per kind live in the system's settings.
             ListItem(
-                headlineContent = { Text(stringResource(R.string.notif_settings_title)) },
                 supportingContent = { Text(stringResource(R.string.notif_settings_body)) },
                 modifier = Modifier.clickable(role = Role.Button) { openNotificationSettings(ctx) },
-            )
+            ) { Text(stringResource(R.string.notif_settings_title)) }
             Section(R.string.section_status_screen)
             SwitchRow(
                 stringResource(R.string.clock_warning_title), stringResource(R.string.clock_warning_body), clockWarning,
@@ -601,12 +587,11 @@ private fun NotificationSettingsScreen(notify: Boolean, onBack: () -> Unit) {
 private fun SwitchRow(title: String, body: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = body?.let { { Text(it) } },
         trailingContent = { Switch(checked, onCheckedChange = null, enabled = enabled) },
         colors = if (enabled) ListItemDefaults.colors() else ListItemDefaults.colors(headlineColor = dim, supportingColor = dim),
         modifier = Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-    )
+    ) { Text(title) }
 }
 
 @Composable
@@ -620,10 +605,9 @@ private fun Section(title: Int) {
 @Composable
 private fun TempRow(label: Int, target: Double, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(stringResource(label)) },
         supportingContent = { Text(if (target > 0) stringResource(R.string.temp_c, target) else stringResource(R.string.off)) },
         modifier = Modifier.clickable(onClick = onClick),
-    )
+    ) { Text(stringResource(label)) }
 }
 
 @Composable

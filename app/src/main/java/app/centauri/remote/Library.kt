@@ -481,7 +481,6 @@ private fun FileList(
             val i = info
             val ticked = f.path in selection
             ListItem(
-                headlineContent = { Text(jobName(f.path).title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = {
                     Text(
                         if (i == null) date
@@ -494,7 +493,7 @@ private fun FileList(
                 colors = rowColors(f == selected || ticked),
                 modifier = if (selecting) Modifier.toggleable(ticked, role = Role.Checkbox) { toggle(f.path) }
                 else Modifier.pickable(f == selected, wide, R.string.start, R.string.file_select, { toggle(f.path) }) { onPick(f) },
-            )
+            ) { Text(jobName(f.path).title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -951,7 +950,6 @@ private fun HistoryList(
             val date = formatWhen(e.begin)
             val took = e.durationS?.let { formatDuration(res, it) }
             ListItem(
-                headlineContent = { Text(jobName(e.path).title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = {
                     Text(historyLine(res, e, date, took), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 },
@@ -966,7 +964,7 @@ private fun HistoryList(
                 },
                 colors = rowColors(e == selected),
                 modifier = Modifier.pickable(e == selected, wide, R.string.history_details) { onOpen(e) },
-            )
+            ) { Text(jobName(e.path).title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }

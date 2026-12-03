@@ -302,13 +302,12 @@ fun WelcomeScreen(onPick: (Printer) -> Unit, onDemo: () -> Unit) {
                         list.forEach { p ->
                             val item: @Composable () -> Unit = {
                                 ListItem(
-                                    headlineContent = { Text(p.name.ifEmpty { stringResource(R.string.default_printer_name) }) },
                                     supportingContent = { Text(p.ip) },
                                     leadingContent = { Icon(painterResource(R.drawable.ic_printer), null) },
                                     // The only one found: a clear primary Connect, still a tap away.
                                     trailingContent = if (list.size == 1) ({ Button(onClick = { onPick(p) }) { Text(stringResource(R.string.welcome_connect)) } }) else null,
                                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                )
+                                ) { Text(p.name.ifEmpty { stringResource(R.string.default_printer_name) }) }
                             }
                             val m = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                             if (list.size == 1) Card(
