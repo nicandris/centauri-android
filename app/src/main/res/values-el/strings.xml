@@ -431,6 +431,9 @@
     <string name="spool_no_nfc">Αυτό το τηλέφωνο δεν έχει NFC.</string>
     <string name="spool_nfc_off">Το NFC είναι κλειστό.</string>
     <string name="spool_nfc_settings">Ενεργοποίηση NFC</string>
+    <string name="tab_spool_tags">Ετικέτες</string>
+    <string name="spool_tab_title">Ετικέτες καρουλιού στην κάτω γραμμή</string>
+    <string name="spool_tab_body">Μια καρτέλα για εγγραφή ετικετών καρουλιού, δίπλα στο Ιστορικό</string>
     <string name="history_pick">Επιλέξτε μια εκτύπωση για να δείτε τις λεπτομέρειες</string>
     <string name="welcome_still_looking">Η αναζήτηση συνεχίζεται… ορισμένα δίκτυα Wi-Fi χάνουν την πρώτη προσπάθεια</string>
     <string name="welcome_ip_failed">Κανένας Centauri δεν απάντησε στη διεύθυνση %1$s. Ελέγξτε τη διεύθυνση στον εκτυπωτή (Ρυθμίσεις → Δίκτυο).</string>

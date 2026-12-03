@@ -1,0 +1,1 @@
+- Spool tags (Labs): optional tab in the bottom bar (Settings → Spool tags in the bottom bar)

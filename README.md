@@ -30,7 +30,7 @@ Screenshots are from the built-in demo mode, so you can try the app without a pr
 - Phones, tablets and foldables; light and dark; English, Dutch and Greek
 - **Labs**, off by default until tried on a real printer: skip preheating and stop filament feed,
   USB drive in Files, timelapses in History, **Canvas spool tags** (write NTAG213/215/216 filament
-  tags over NFC, from a tray or by hand)
+  tags over NFC, from a tray or by hand; optionally as its own tab)
 
 ## Requirements
 
