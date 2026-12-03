@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -52,11 +53,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 
 /**
  * Writes an Elegoo Canvas spool tag: fill in the filament, then hold blank tags to the phone. NFC
- * reader mode stays on while the sheet is open, so several spools can be tagged in a row.
+ * reader mode stays on while the form is on screen, so several spools can be tagged in a row.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SpoolTagSheet(start: SpoolTag, onDismiss: () -> Unit) {
+fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
     val ctx = LocalContext.current
     val activity = LocalActivity.current
     var tag by remember { mutableStateOf(start) }
@@ -91,55 +92,61 @@ fun SpoolTagSheet(start: SpoolTag, onDismiss: () -> Unit) {
         onDispose { if (adapter != null && nfcOn && activity != null) adapter.disableReaderMode(activity) }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(stringResource(R.string.spool_tag_write), style = MaterialTheme.typography.titleLarge)
-            Picker(stringResource(R.string.spool_material), tag.family.name, TAG_MATERIALS.map { it.name }) {
-                edit(SpoolTag.of(it, color = tag.color)); minTemp = TAG_MATERIALS[it].minTemp.toString(); maxTemp = TAG_MATERIALS[it].maxTemp.toString()
-            }
-            val subtypes = tag.family.subtypes.entries.toList()
-            Picker(stringResource(R.string.tray_type), tag.name, subtypes.map { it.value }) { edit(tag.copy(subtype = subtypes[it].key)) }
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(contentPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(stringResource(R.string.spool_tag_write), style = MaterialTheme.typography.titleLarge)
+        Picker(stringResource(R.string.spool_material), tag.family.name, TAG_MATERIALS.map { it.name }) {
+            edit(SpoolTag.of(it, color = tag.color)); minTemp = TAG_MATERIALS[it].minTemp.toString(); maxTemp = TAG_MATERIALS[it].maxTemp.toString()
+        }
+        val subtypes = tag.family.subtypes.entries.toList()
+        Picker(stringResource(R.string.tray_type), tag.name, subtypes.map { it.value }) { edit(tag.copy(subtype = subtypes[it].key)) }
+        OutlinedTextField(
+            color, { color = it.filter { c -> c.isLetterOrDigit() }.take(6).uppercase(); written = null },
+            label = { Text(stringResource(R.string.tray_colour)) }, prefix = { Text("#") }, singleLine = true, isError = rgb == null,
+            trailingIcon = { Box(Modifier.size(24.dp).clip(CircleShape).background(Color(0xFF000000 or (rgb ?: 0).toLong()))) },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val number = KeyboardOptions(keyboardType = KeyboardType.Number)
             OutlinedTextField(
-                color, { color = it.filter { c -> c.isLetterOrDigit() }.take(6).uppercase(); written = null },
-                label = { Text(stringResource(R.string.tray_colour)) }, prefix = { Text("#") }, singleLine = true, isError = rgb == null,
-                trailingIcon = { Box(Modifier.size(24.dp).clip(CircleShape).background(Color(0xFF000000 or (rgb ?: 0).toLong()))) },
+                minTemp, { minTemp = it.take(3); written = null }, Modifier.weight(1f), label = { Text(stringResource(R.string.spool_min_temp)) },
+                singleLine = true, keyboardOptions = number, isError = ready == null && rgb != null,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val number = KeyboardOptions(keyboardType = KeyboardType.Number)
-                OutlinedTextField(
-                    minTemp, { minTemp = it.take(3); written = null }, Modifier.weight(1f), label = { Text(stringResource(R.string.spool_min_temp)) },
-                    singleLine = true, keyboardOptions = number, isError = ready == null && rgb != null,
-                )
-                OutlinedTextField(
-                    maxTemp, { maxTemp = it.take(3); written = null }, Modifier.weight(1f), label = { Text(stringResource(R.string.spool_max_temp)) },
-                    singleLine = true, keyboardOptions = number, isError = ready == null && rgb != null,
-                )
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SpoolTag.WEIGHTS.forEach { g -> FilterChip(tag.grams == g, { edit(tag.copy(grams = g)) }, { Text(stringResource(R.string.spool_grams, g)) }) }
-            }
-            val status = when {
-                adapter == null -> R.string.spool_no_nfc
-                !nfcOn -> R.string.spool_nfc_off
-                ready == null -> R.string.spool_fix
-                written == true -> R.string.spool_written
-                written == false -> R.string.spool_failed
-                else -> R.string.spool_hold
-            }
-            Text(
-                stringResource(status), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (written == false || ready == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            OutlinedTextField(
+                maxTemp, { maxTemp = it.take(3); written = null }, Modifier.weight(1f), label = { Text(stringResource(R.string.spool_max_temp)) },
+                singleLine = true, keyboardOptions = number, isError = ready == null && rgb != null,
             )
-            if (adapter != null && !nfcOn) {
-                TextButton({ ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }) { Text(stringResource(R.string.spool_nfc_settings)) }
-            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SpoolTag.WEIGHTS.forEach { g -> FilterChip(tag.grams == g, { edit(tag.copy(grams = g)) }, { Text(stringResource(R.string.spool_grams, g)) }) }
+        }
+        val status = when {
+            adapter == null -> R.string.spool_no_nfc
+            !nfcOn -> R.string.spool_nfc_off
+            ready == null -> R.string.spool_fix
+            written == true -> R.string.spool_written
+            written == false -> R.string.spool_failed
+            else -> R.string.spool_hold
+        }
+        Text(
+            stringResource(status), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (written == false || ready == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+        if (adapter != null && !nfcOn) {
+            TextButton({ ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }) { Text(stringResource(R.string.spool_nfc_settings)) }
         }
     }
 }
+
+/** [SpoolTagForm] in a bottom sheet, from a tray's details or from Settings. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SpoolTagSheet(start: SpoolTag, onDismiss: () -> Unit) =
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        SpoolTagForm(start, PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp))
+    }
 
 /** A labelled row that opens a menu of [options]; [onPick] gets the chosen index. */
 @Composable

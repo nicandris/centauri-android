@@ -138,6 +138,17 @@ class HubTest {
     }
 
     @Test
+    fun spoolTabPersists() {
+        saved.edit().remove("spoolTab").commit()
+        Hub.init(app)
+        assertFalse(Hub.spoolTab.value)
+        Hub.setSpoolTab(true)
+        Hub.init(app)
+        assertTrue(Hub.spoolTab.value)
+        Hub.setSpoolTab(false)
+    }
+
+    @Test
     fun labsStartOffPersistAndForgetRetiredOnes() {
         Lab.entries.forEach { Hub.setLab(it, false) }
         Hub.init(app)

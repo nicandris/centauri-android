@@ -450,6 +450,9 @@
     <string name="spool_no_nfc">This phone has no NFC.</string>
     <string name="spool_nfc_off">NFC is off.</string>
     <string name="spool_nfc_settings">Turn on NFC</string>
+    <string name="tab_spool_tags">Tags</string>
+    <string name="spool_tab_title">Spool tags in the bottom bar</string>
+    <string name="spool_tab_body">A tab for writing spool tags, next to History</string>
     <string name="history_pick">Pick a print to see its details</string>
     <string name="welcome_still_looking">Still looking… some Wi-Fi networks drop the first try</string>
     <string name="welcome_ip_failed">No Centauri answered at %1$s. Check the address on the printer (Settings → Network).</string>

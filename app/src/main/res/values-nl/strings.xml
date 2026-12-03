@@ -431,6 +431,9 @@
     <string name="spool_no_nfc">Deze telefoon heeft geen NFC.</string>
     <string name="spool_nfc_off">NFC staat uit.</string>
     <string name="spool_nfc_settings">NFC aanzetten</string>
+    <string name="tab_spool_tags">Tags</string>
+    <string name="spool_tab_title">Spoeltags in de onderbalk</string>
+    <string name="spool_tab_body">Een tabblad om spoeltags te schrijven, naast Geschiedenis</string>
     <string name="history_pick">Kies een print om de details te zien</string>
     <string name="welcome_still_looking">Nog aan het zoeken… op sommige wifinetwerken mislukt de eerste poging</string>
     <string name="welcome_ip_failed">Geen Centauri antwoordde op %1$s. Controleer het adres op de printer (Instellingen → Netwerk).</string>

@@ -80,6 +80,10 @@ object Hub {
     /** Material You colours from the wallpaper instead of the GitHub palette; off by default. */
     val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
 
+    private val _spoolTab = MutableStateFlow(false)
+    /** A bottom-bar tab for writing spool tags, while that lab is on; off by default. */
+    val spoolTab: StateFlow<Boolean> = _spoolTab.asStateFlow()
+
     private val _searching = MutableStateFlow(false)
     /** [relocate] is looking for the printer. */
     val searching: StateFlow<Boolean> = _searching.asStateFlow()
@@ -114,6 +118,7 @@ object Hub {
         _notices.value = prefs.getStringSet(KEY_NOTICES, null)
             ?.mapNotNull { n -> Notice.entries.firstOrNull { it.name == n } }?.toSet() ?: Notice.defaults
         _dynamicColor.value = prefs.getBoolean(KEY_DYNAMIC_COLOR, false)
+        _spoolTab.value = prefs.getBoolean(KEY_SPOOL_TAB, false)
         _order.value = ListOrder(
             SortBy.entries.firstOrNull { it.name == prefs.getString(KEY_SORT, null) } ?: SortBy.NEWEST,
             prefs.getBoolean(KEY_UNKNOWN_FIRST, true),
@@ -216,6 +221,11 @@ object Hub {
         _dynamicColor.value = on
     }
 
+    fun setSpoolTab(on: Boolean) {
+        prefs.edit { putBoolean(KEY_SPOOL_TAB, on) }
+        _spoolTab.value = on
+    }
+
     fun setOrder(order: ListOrder) {
         prefs.edit { putString(KEY_SORT, order.by.name); putBoolean(KEY_UNKNOWN_FIRST, order.unknownFirst) }
         _order.value = order
@@ -236,6 +246,7 @@ object Hub {
 
     private const val KEY_LABS = "labs"
     private const val KEY_DYNAMIC_COLOR = "dynamicColor"
+    private const val KEY_SPOOL_TAB = "spoolTab"
     private const val KEY_START = "start:"
     private const val KEY_SORT = "sort"
     private const val KEY_CLOCK_WARNING = "clockWarning"

@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -187,6 +188,7 @@ enum class Tab(val label: Int, val icon: Int) {
     Control(R.string.tab_control, R.drawable.ic_tune),
     Files(R.string.tab_files, R.drawable.ic_folder),
     History(R.string.tab_history, R.drawable.ic_history),
+    SpoolTags(R.string.tab_spool_tags, R.drawable.ic_nfc),
 }
 
 /** First run: explain, get local-network access if needed, then find the printer automatically. */
@@ -422,6 +424,10 @@ private fun Shell(
         }
     }
     val labs by Hub.labs.collectAsStateWithLifecycle()
+    val spoolTab by Hub.spoolTab.collectAsStateWithLifecycle()
+    // The spool tag tab only while its lab and its Settings switch are both on; if it goes, so does the selection.
+    val tabs = Tab.entries.filter { it != Tab.SpoolTags || (Lab.SPOOL_TAG in labs && spoolTab) }
+    val shownTab = tab.takeIf { it in tabs } ?: Tab.Status
     val attrs by c.attributes.collectAsStateWithLifecycle()
     val firmware = attrs?.optString("FirmwareVersion").orEmpty().trim()
     var videoPaused by rememberSaveable { mutableStateOf(false) }
@@ -518,14 +524,14 @@ private fun Shell(
                                 },
                             )
                             // The Status tab has its own, fuller offline view.
-                            if (offline && tab != Tab.Status) OfflineBanner(c)
+                            if (offline && shownTab != Tab.Status) OfflineBanner(c)
                         }
                     },
                     bottomBar = {
                         if (!wide) NavigationBar {
-                            Tab.entries.forEach { t ->
+                            tabs.forEach { t ->
                                 NavigationBarItem(
-                                    selected = tab == t, onClick = { tab = t },
+                                    selected = shownTab == t, onClick = { tab = t },
                                     icon = { Icon(painterResource(t.icon), null) }, label = { Text(stringResource(t.label)) },
                                 )
                             }
@@ -535,14 +541,14 @@ private fun Shell(
                 ) { pad ->
                     Row {
                         if (wide) NavigationRail(Modifier.padding(pad)) {
-                            Tab.entries.forEach { t ->
+                            tabs.forEach { t ->
                                 NavigationRailItem(
-                                    selected = tab == t, onClick = { tab = t },
+                                    selected = shownTab == t, onClick = { tab = t },
                                     icon = { Icon(painterResource(t.icon), null) }, label = { Text(stringResource(t.label)) },
                                 )
                             }
                         }
-                        Crossfade(tab, Modifier.weight(1f), label = "tab") { t ->
+                        Crossfade(shownTab, Modifier.weight(1f), label = "tab") { t ->
                             when (t) {
                                 Tab.Status -> StatusScreen(
                                     c, http, connected, offline, st, pad, videoPaused, { videoPaused = it },
@@ -554,6 +560,9 @@ private fun Shell(
                                 // A started print is what the user wants to watch next.
                                 Tab.Files -> FilesScreen(c, http, live, pad, wide, labs, onStarted = { tab = Tab.Status })
                                 Tab.History -> HistoryScreen(c, http, live, pad, wide, labs, onStarted = { tab = Tab.Status })
+                                Tab.SpoolTags -> Box(Modifier.fillMaxSize().padding(pad)) {
+                                    SpoolTagForm(SpoolTag.of(0), PaddingValues(16.dp))
+                                }
                             }
                         }
                     }

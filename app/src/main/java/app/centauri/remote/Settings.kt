@@ -199,6 +199,10 @@ fun SettingsScreen(
                 supportingContent = { Text(stringResource(R.string.spool_tag_row_body)) },
                 modifier = Modifier.clickable(role = Role.Button) { spoolTag = true },
             )
+            if (Lab.SPOOL_TAG in labs) {
+                val spoolTab by Hub.spoolTab.collectAsStateWithLifecycle()
+                SwitchRow(stringResource(R.string.spool_tab_title), stringResource(R.string.spool_tab_body), spoolTab, onChange = Hub::setSpoolTab)
+            }
             ListItem(
                 headlineContent = { Text(stringResource(R.string.menu_labs)) },
                 supportingContent = { Text(stringResource(R.string.labs_row_body)) },
