@@ -20,8 +20,8 @@ android {
         applicationId = "app.centauri.remote"
         minSdk = 33
         targetSdk = 37
-        versionCode = 27
-        versionName = "0.9.12"
+        versionCode = 28
+        versionName = "0.9.13"
     }
 
     signingConfigs {
