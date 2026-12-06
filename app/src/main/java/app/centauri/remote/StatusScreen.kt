@@ -858,7 +858,7 @@ private fun CanvasCard(c: PrinterLink, labs: Set<Lab>) {
         }
     }
     details?.let { t ->
-        val writeTag = if (Lab.SPOOL_TAG in labs && t.loaded) ({ details = null; tagFor = SpoolTag.forTray(t) }) else null
+        val writeTag = if (t.loaded) ({ details = null; tagFor = SpoolTag.forTray(t) }) else null
         TraySheet(t, cv.isActive(t), writeTag) { details = null }
     }
     tagFor?.let { SpoolTagSheet(it) { tagFor = null } }

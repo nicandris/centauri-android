@@ -433,8 +433,6 @@
     <string name="lab_usb_body">Wissel in Bestanden tussen de opslag van de printer en een USB-stick. Niet getest: de mapnaam voor USB komt uit de SDCP-specificatie, niet van een echte printer.</string>
     <string name="lab_timelapse_title">Timelapses in Geschiedenis</string>
     <string name="lab_timelapse_body">Speel de timelapse van een print af in je video-app vanuit Geschiedenis, en toon in Geschiedenis alleen prints met een timelapse. Niet getest op een echte printer.</string>
-    <string name="lab_spool_title">Spoeltags</string>
-    <string name="lab_spool_body">Schrijf Canvas-filamenttags (NTAG213-, 215- of 216-stickers) vanuit de details van een lade of vanuit Instellingen. Niet getest op een echte Canvas.</string>
     <string name="spool_tag_write">Spoeltag schrijven</string>
     <string name="spool_tag_row_body">Programmeer een NFC-sticker die de Canvas leest als filamentspoel</string>
     <string name="spool_material">Materiaal</string>

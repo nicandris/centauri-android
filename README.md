@@ -23,6 +23,8 @@ Screenshots are from the built-in demo mode, so you can try the app without a pr
   - Files: search, sort, thumbnails; start a print (plate side, auto-leveling, timelapse, Canvas tray); delete
   - History: how each print ended and why one failed; print again, remove entries
 - **Canvas**: each tray's filament and colour, which one is feeding, which tray a print uses
+- **Spool tags**: write NTAG213/215/216 Canvas filament tags over NFC, from a tray or by hand, or copy
+  one from another spool; optionally as its own tab
 - **Notifications**: progress with Pause/Resume and Stop; alerts with a camera photo and a Camera
   button (Pause on errors, the empty Canvas tray on a runout); a first-layer snapshot; a reminder
   before the end; lost contact
@@ -32,8 +34,7 @@ Screenshots are from the built-in demo mode, so you can try the app without a pr
 - **Update banner**: when the app opens it asks GitHub once for a newer release (Settings can turn that off)
 - Phones, tablets and foldables; light and dark; English, Dutch and Greek
 - **Labs**, off by default until tried on a real printer: skip preheating and stop filament feed,
-  USB drive in Files, timelapses in History, **Canvas spool tags** (write NTAG213/215/216 filament
-  tags over NFC, from a tray or by hand; optionally as its own tab)
+  USB drive in Files, timelapses in History
 
 ## Requirements
 
@@ -41,7 +42,7 @@ Screenshots are from the built-in demo mode, so you can try the app without a pr
 - A Centauri Carbon (the original; the Centauri Carbon 2 uses a different protocol) on the same
   network as the phone. Away from home, a VPN into your network works.
 
-Spool tags (Labs) need a phone with NFC; the rest of the app doesn't.
+Spool tags need a phone with NFC; the rest of the app doesn't.
 
 On Android 17 and newer the app asks for **local network access** on first launch; it needs it to
 reach the printer.

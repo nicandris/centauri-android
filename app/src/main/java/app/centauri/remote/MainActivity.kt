@@ -446,8 +446,8 @@ private fun Shell(
     val update by Hub.update.collectAsStateWithLifecycle()
     val labs by Hub.labs.collectAsStateWithLifecycle()
     val spoolTab by Hub.spoolTab.collectAsStateWithLifecycle()
-    // The spool tag tab only while its lab and its Settings switch are both on; if it goes, so does the selection.
-    val tabs = Tab.entries.filter { it != Tab.SpoolTags || (Lab.SPOOL_TAG in labs && spoolTab) }
+    // The spool tag tab only while its Settings switch is on; if it goes, so does the selection.
+    val tabs = Tab.entries.filter { it != Tab.SpoolTags || spoolTab }
     val shownTab = tab.takeIf { it in tabs } ?: Tab.Status
     val attrs by c.attributes.collectAsStateWithLifecycle()
     val firmware = attrs?.optString("FirmwareVersion").orEmpty().trim()

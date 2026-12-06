@@ -15,7 +15,8 @@ Een native app om een <b>Elegoo Centauri Carbon</b> 3D-printer vanaf je telefoon
 <li>Demomodus: probeer elk scherm met een gesimuleerde printer</li>
 <li>Een balk als er een nieuwere versie is: de app vraagt het GitHub één keer bij het openen (uit te zetten in Instellingen)</li>
 <li>Indelingen voor tablets en vouwbare telefoons; GitHub-kleuren, licht en donker; Engels, Nederlands en Grieks</li>
-<li>Labs, uit tot je ze aanzet: voorverwarmen overslaan en filamenttoevoer stoppen, USB-stick, timelapses, en Canvas-spoeltags (NTAG213/215/216-filamenttags schrijven via NFC)</li>
+<li>Canvas-spoeltags: NTAG213/215/216-filamenttags schrijven via NFC, of er een kopiëren van een andere spoel</li>
+<li>Labs, uit tot je ze aanzet: voorverwarmen overslaan en filamenttoevoer stoppen, USB-stick, timelapses</li>
 </ul>
 
 Werkt met de originele Centauri Carbon. De Centauri Carbon 2 gebruikt een ander protocol en wordt nog niet ondersteund; andere printers zijn niet getest.

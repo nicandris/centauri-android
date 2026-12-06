@@ -452,8 +452,6 @@
     <string name="lab_usb_body">Switch Files between the printer\'s storage and a USB drive. Untested: the USB folder name comes from the SDCP spec, not from a real printer.</string>
     <string name="lab_timelapse_title">Timelapses in History</string>
     <string name="lab_timelapse_body">Play a print\'s timelapse from History in your video app, and filter History to prints that have one. Untested on a real printer.</string>
-    <string name="lab_spool_title">Spool tags</string>
-    <string name="lab_spool_body">Write Canvas filament tags (NTAG213, 215 or 216 stickers) from a tray\'s details or from Settings. Untested on a real Canvas.</string>
     <string name="spool_tag_write">Write a spool tag</string>
     <string name="spool_tag_row_body">Program an NFC sticker the Canvas reads as a filament spool</string>
     <string name="spool_material">Material</string>

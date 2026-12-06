@@ -433,8 +433,6 @@
     <string name="lab_usb_body">Εναλλαγή στα Αρχεία ανάμεσα στον χώρο αποθήκευσης του εκτυπωτή και μια μονάδα USB. Δεν έχει δοκιμαστεί: το όνομα φακέλου USB προέρχεται από την προδιαγραφή SDCP, όχι από πραγματικό εκτυπωτή.</string>
     <string name="lab_timelapse_title">Timelapse στο Ιστορικό</string>
     <string name="lab_timelapse_body">Αναπαραγωγή του timelapse μιας εκτύπωσης από το Ιστορικό στην εφαρμογή βίντεο, και προβολή μόνο των εκτυπώσεων που έχουν timelapse. Δεν έχει δοκιμαστεί σε πραγματικό εκτυπωτή.</string>
-    <string name="lab_spool_title">Ετικέτες καρουλιού</string>
-    <string name="lab_spool_body">Γράψτε ετικέτες νήματος για το Canvas (αυτοκόλλητα NTAG213, 215 ή 216) από τις λεπτομέρειες μιας θήκης ή από τις Ρυθμίσεις. Δεν έχει δοκιμαστεί σε πραγματικό Canvas.</string>
     <string name="spool_tag_write">Εγγραφή ετικέτας καρουλιού</string>
     <string name="spool_tag_row_body">Προγραμματίστε ένα αυτοκόλλητο NFC που το Canvas διαβάζει ως καρούλι νήματος</string>
     <string name="spool_material">Υλικό</string>
