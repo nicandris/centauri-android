@@ -97,8 +97,12 @@ private val NTAG_LAST_USER_PAGE = mapOf(0x0F.toByte() to 39, 0x11.toByte() to 12
 fun writeSpoolTag(data: ByteArray, transceive: (ByteArray) -> ByteArray) {
     val pages = data.size / 4
     // Reader mode hands over any NFC-A tag near the phone. On another kind these pages can be someone's data or
-    // the tag's lock and configuration bytes, so ask what it is first (GET_VERSION; byte 2 is 04 for NTAG).
-    val lastUserPage = transceive(byteArrayOf(0x60)).takeIf { it.size == 8 && it[2] == 0x04.toByte() }?.let { NTAG_LAST_USER_PAGE[it[6]] }
+    // the tag's lock and configuration bytes, so find where its user memory ends first. The capability container
+    // (page 3: E1, version, data-area size in 8-byte units) says so on any formatted Type 2 tag, NTAG clones too,
+    // which often don't answer GET_VERSION; an unformatted tag must be a real NTAG (GET_VERSION; byte 2 is 04).
+    val cc = transceive(byteArrayOf(0x30, 3))
+    val lastUserPage = if (cc.size >= 4 && cc[0] == 0xE1.toByte() && cc[2] != 0.toByte()) 3 + 2 * (cc[2].toInt() and 0xFF)
+    else transceive(byteArrayOf(0x60)).takeIf { it.size == 8 && it[2] == 0x04.toByte() }?.let { NTAG_LAST_USER_PAGE[it[6]] }
         ?: error("Not an NTAG213, 215 or 216")
     check(SpoolTag.FIRST_PAGE + pages - 1 <= lastUserPage) { "The data doesn't fit the tag" }
     repeat(pages) { i -> val _ = transceive(byteArrayOf(0xA2.toByte(), (SpoolTag.FIRST_PAGE + i).toByte()) + data.copyOfRange(4 * i, 4 * i + 4)) }

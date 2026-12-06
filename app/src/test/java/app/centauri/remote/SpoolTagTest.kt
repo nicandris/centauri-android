@@ -69,6 +69,15 @@ class SpoolTagTest {
         assertThrows(java.io.IOException::class.java) { writeSpoolTag(data, silent::transceive) }
         assertEquals(0, silent.writes)
 
+        // A formatted clone that doesn't answer GET_VERSION: its capability container sizes it (NTAG213, 144 bytes).
+        val clone = FakeTag(version = null).apply { byteArrayOf(0xE1.toByte(), 0x10, 0x12, 0).copyInto(mem, 12) }
+        writeSpoolTag(data, clone::transceive)
+        assertArrayEquals(data, clone.mem.copyOfRange(64, 100))
+        // An Ultralight's container says 48 bytes, so pages 16–24 aren't its user memory.
+        val ultralight = FakeTag(version = null).apply { byteArrayOf(0xE1.toByte(), 0x10, 0x06, 0).copyInto(mem, 12) }
+        assertThrows(IllegalStateException::class.java) { writeSpoolTag(data, ultralight::transceive) }
+        assertEquals(0, ultralight.writes)
+
         // Pages 16–40 would run into the NTAG213's lock bytes at page 40; the NTAG216 has room.
         val long = ByteArray(25 * 4) { 1 }
         val small = FakeTag()

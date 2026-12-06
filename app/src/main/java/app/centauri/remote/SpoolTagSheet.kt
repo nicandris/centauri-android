@@ -127,6 +127,8 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
     var armed by remember { mutableStateOf(false) }
     // null: nothing written since the last change; true: the last tag was written; false: it failed.
     var written by remember { mutableStateOf<Boolean?>(null) }
+    // Why the last write failed, shown under the failure text: a tag that won't take the write says what it did.
+    var failure by remember { mutableStateOf<String?>(null) }
     // Tags written since the form opened: the status counts them, so a second success doesn't look like the first.
     var count by rememberSaveable { mutableIntStateOf(0) }
     val min = minTemp.toIntOrNull()
@@ -153,7 +155,9 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
             adapter.enableReaderMode(activity, { t ->
                 if (!armed) return@enableReaderMode
                 val data = current?.encode() ?: return@enableReaderMode
-                val ok = runCatching { NfcA.get(t)!!.use { it.connect(); writeSpoolTag(data, it::transceive) } }.isSuccess
+                val result = runCatching { NfcA.get(t)!!.use { it.connect(); writeSpoolTag(data, it::transceive) } }
+                val ok = result.isSuccess
+                failure = result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
                 if (ok) count++
                 written = ok
                 armed = false
@@ -196,7 +200,11 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
             else -> R.string.spool_tap
         }
         Text(
-            if (status == R.string.spool_written) stringResource(status, count) else stringResource(status),
+            when (status) {
+                R.string.spool_written -> stringResource(status, count)
+                R.string.spool_failed -> stringResource(status) + failure?.let { "\n($it)" }.orEmpty()
+                else -> stringResource(status)
+            },
             Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
