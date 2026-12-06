@@ -20,6 +20,18 @@ class SpoolTagTest {
     }
 
     @Test
+    fun decodesWhatItEncodesAndElegoosOwnSpool() {
+        val black = hex("36eeeeeeee0000000080766500000000000000ff00be00e60000000000af03e80036c800")
+        assertEquals(SpoolTag.of(0, color = 0x000000), SpoolTag.decode(black))
+        val petgCf = SpoolTag(1, 1, 0x123456, 240, 270, grams = 500)
+        assertEquals(petgCf, SpoolTag.decode(petgCf.encode()))
+        // An unknown subtype is the family's plain one; an unknown material or a short read isn't a spool tag.
+        assertEquals(SpoolTag.of(0, color = 0x000000), SpoolTag.decode(black.copyOf().also { it[13] = 99 }))
+        assertEquals(null, SpoolTag.decode(ByteArray(36)))
+        assertEquals(null, SpoolTag.decode(black.copyOf(20)))
+    }
+
+    @Test
     fun trayPicksTheMatchingSubtype() {
         fun tray(type: String, name: String, color: Int? = 0x2F6FB5) = Tray(0, 0, true, type, name, "ELEGOO", color)
         assertEquals(SpoolTag(1, 5, 0x2F6FB5, 230, 260), SpoolTag.forTray(tray("PETG", "Rapid PETG")))
@@ -51,6 +63,7 @@ class SpoolTagTest {
         val tag = FakeTag()
         writeSpoolTag(data, tag::transceive)
         assertArrayEquals(data, tag.mem.copyOfRange(64, 100))
+        assertArrayEquals(data, readSpoolTag(tag::transceive))
         assertEquals(0, tag.mem.copyOfRange(100, 180).count { it != 0.toByte() })
         assertThrows(IllegalStateException::class.java) { writeSpoolTag(data, FakeTag(ignoreWrites = true)::transceive) }
     }

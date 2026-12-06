@@ -1,2 +1,3 @@
 - Spool tags: writes to NTAG213 stickers whose chip doesn't answer NXP's version query (common on cheap NFC stickers)
 - A failed tag write now says why
+- Spool tags: Copy a tag reads any Canvas spool tag into the form, ready to write to a blank sticker

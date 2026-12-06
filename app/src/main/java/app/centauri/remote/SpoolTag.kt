@@ -64,6 +64,18 @@ data class SpoolTag(val material: Int, val subtype: Int, val color: Int, val min
     }
 
     companion object {
+        /**
+         * What a tag's pages 16–24 say, so a spool's tag can be copied: null when its material code is none of
+         * [TAG_MATERIALS]. An unknown subtype reads as the family's plain one.
+         */
+        fun decode(b: ByteArray): SpoolTag? {
+            if (b.size < TAG_BYTES) return null
+            fun get(at: Int, size: Int) = (0 until size).fold(0L) { v, i -> v shl 8 or (b[at + i].toLong() and 0xFF) }
+            val material = TAG_MATERIALS.indexOfFirst { it.code == get(8, 4) }.takeIf { it >= 0 } ?: return null
+            val subtype = (b[13].toInt() and 0xFF).takeIf { it in TAG_MATERIALS[material].subtypes } ?: 0
+            return SpoolTag(material, subtype, get(16, 3).toInt(), get(20, 2).toInt(), get(22, 2).toInt(), get(30, 2).toInt())
+        }
+
         /** The Canvas reads pages 0–44, so NTAG213 (45 pages) is the smallest tag that works. */
         const val FIRST_PAGE = 16
         const val TAG_BYTES = 36
@@ -106,6 +118,10 @@ fun writeSpoolTag(data: ByteArray, transceive: (ByteArray) -> ByteArray) {
         ?: error("Not an NTAG213, 215 or 216")
     check(SpoolTag.FIRST_PAGE + pages - 1 <= lastUserPage) { "The data doesn't fit the tag" }
     repeat(pages) { i -> val _ = transceive(byteArrayOf(0xA2.toByte(), (SpoolTag.FIRST_PAGE + i).toByte()) + data.copyOfRange(4 * i, 4 * i + 4)) }
-    val back = (0 until pages step 4).flatMap { i -> transceive(byteArrayOf(0x30, (SpoolTag.FIRST_PAGE + i).toByte())).take(16) }
-    check(back.take(data.size) == data.toList()) { "The tag read back different data" }
+    check(readSpoolTag(transceive, data.size).contentEquals(data)) { "The tag read back different data" }
 }
+
+/** [bytes] from page [SpoolTag.FIRST_PAGE] on, with READ (30), which answers four pages at a time. */
+fun readSpoolTag(transceive: (ByteArray) -> ByteArray, bytes: Int = SpoolTag.TAG_BYTES): ByteArray =
+    (0 until bytes / 4 step 4).flatMap { i -> transceive(byteArrayOf(0x30, (SpoolTag.FIRST_PAGE + i).toByte())).take(16) }
+        .take(bytes).toByteArray()

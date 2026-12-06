@@ -446,6 +446,10 @@
     <string name="spool_tap">Tik op de spoel en houd dan een lege NTAG213-, 215- of 216-tag tegen de achterkant van de telefoon.</string>
     <string name="spool_desc">Spoel %1$s, kleur #%2$s, %3$d g</string>
     <string name="spool_failed">Kon die tag niet schrijven. Tik op de spoel en houd de tag stil tot de piep; vergrendelde tags kunnen niet opnieuw worden beschreven.</string>
+    <string name="spool_copy">Tag kopiëren</string>
+    <string name="spool_read_hold">Houd een spoeltag tegen de achterkant van de telefoon om het filament ervan in het formulier over te nemen.</string>
+    <string name="spool_copied">Tag gekopieerd. Tik op de spoel om hem naar een lege sticker te schrijven.</string>
+    <string name="spool_read_failed">Geen Canvas-spoeltag gelezen. Houd hem stil tot het piept.</string>
     <string name="spool_fix">Controleer de kleur (6 hexcijfers) en de temperaturen (150–400 °C, min niet boven max).</string>
     <string name="spool_no_nfc">Deze telefoon heeft geen NFC.</string>
     <string name="spool_nfc_off">NFC staat uit.</string>
