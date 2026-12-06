@@ -127,6 +127,11 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
     var armed by remember { mutableStateOf(false) }
     // null: nothing written since the last change; true: the last tag was written; false: it failed.
     var written by remember { mutableStateOf<Boolean?>(null) }
+    // Why the last write failed, shown under the failure text: a tag that won't take the write says what it did.
+    var failure by remember { mutableStateOf<String?>(null) }
+    // Set by "Copy a tag": the next tag is read into the form instead of written. [copied] says how that went.
+    var reading by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf<Boolean?>(null) }
     // Tags written since the form opened: the status counts them, so a second success doesn't look like the first.
     var count by rememberSaveable { mutableIntStateOf(0) }
     val min = minTemp.toIntOrNull()
@@ -151,9 +156,24 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
             // Reader mode stays on while the form shows, so a tag near the phone doesn't open another app.
             // Called on a binder thread, where blocking tag I/O is expected.
             adapter.enableReaderMode(activity, { t ->
+                if (reading) {
+                    val got = runCatching { NfcA.get(t)!!.use { it.connect(); SpoolTag.decode(readSpoolTag(it::transceive)) } }.getOrNull()
+                    if (got != null) {
+                        tag = got
+                        color = "%06X".format(got.color)
+                        minTemp = got.minTemp.toString()
+                        maxTemp = got.maxTemp.toString()
+                    }
+                    copied = got != null
+                    reading = false
+                    activity.runOnUiThread { haptic.performHapticFeedback(if (got != null) HapticFeedbackType.Confirm else HapticFeedbackType.Reject) }
+                    return@enableReaderMode
+                }
                 if (!armed) return@enableReaderMode
                 val data = current?.encode() ?: return@enableReaderMode
-                val ok = runCatching { NfcA.get(t)!!.use { it.connect(); writeSpoolTag(data, it::transceive) } }.isSuccess
+                val result = runCatching { NfcA.get(t)!!.use { it.connect(); writeSpoolTag(data, it::transceive) } }
+                val ok = result.isSuccess
+                failure = result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
                 if (ok) count++
                 written = ok
                 armed = false
@@ -170,7 +190,7 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
         Text(stringResource(R.string.spool_tag_write), style = MaterialTheme.typography.titleLarge)
         val shown = tag.copy(color = rgb ?: tag.color, minTemp = min ?: tag.minTemp, maxTemp = max ?: tag.maxTemp)
         val state = when {
-            armed -> TagWrite.Armed
+            armed || reading -> TagWrite.Armed
             written == true -> TagWrite.Written
             written == false -> TagWrite.Failed
             else -> TagWrite.Idle
@@ -183,25 +203,37 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
                 .clickable(
                     enabled = canWrite, role = Role.Button,
                     onClickLabel = stringResource(if (armed) android.R.string.cancel else R.string.spool_tag_write),
-                ) { armed = !armed; written = null }
+                ) { armed = !armed; written = null; reading = false; copied = null }
                 .semantics { contentDescription = description },
         )
         val status = when {
             adapter == null -> R.string.spool_no_nfc
             !nfcOn -> R.string.spool_nfc_off
             ready == null -> R.string.spool_fix
+            reading -> R.string.spool_read_hold
             armed -> R.string.spool_hold
+            copied == true -> R.string.spool_copied
+            copied == false -> R.string.spool_read_failed
             written == true -> R.string.spool_written
             written == false -> R.string.spool_failed
             else -> R.string.spool_tap
         }
         Text(
-            if (status == R.string.spool_written) stringResource(status, count) else stringResource(status),
+            when (status) {
+                R.string.spool_written -> stringResource(status, count)
+                R.string.spool_failed -> stringResource(status) + failure?.let { "\n($it)" }.orEmpty()
+                else -> stringResource(status)
+            },
             Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
-            color = if (written == false || ready == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            color = if (written == false || copied == false || ready == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
+        if (adapter != null && nfcOn) {
+            TextButton({ reading = !reading; armed = false; written = null; copied = null }, Modifier.align(Alignment.CenterHorizontally)) {
+                Text(stringResource(if (reading) android.R.string.cancel else R.string.spool_copy))
+            }
+        }
         if (adapter != null && !nfcOn) {
             TextButton({
                 try {

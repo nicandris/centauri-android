@@ -433,8 +433,6 @@
     <string name="lab_usb_body">Εναλλαγή στα Αρχεία ανάμεσα στον χώρο αποθήκευσης του εκτυπωτή και μια μονάδα USB. Δεν έχει δοκιμαστεί: το όνομα φακέλου USB προέρχεται από την προδιαγραφή SDCP, όχι από πραγματικό εκτυπωτή.</string>
     <string name="lab_timelapse_title">Timelapse στο Ιστορικό</string>
     <string name="lab_timelapse_body">Αναπαραγωγή του timelapse μιας εκτύπωσης από το Ιστορικό στην εφαρμογή βίντεο, και προβολή μόνο των εκτυπώσεων που έχουν timelapse. Δεν έχει δοκιμαστεί σε πραγματικό εκτυπωτή.</string>
-    <string name="lab_spool_title">Ετικέτες καρουλιού</string>
-    <string name="lab_spool_body">Γράψτε ετικέτες νήματος για το Canvas (αυτοκόλλητα NTAG213, 215 ή 216) από τις λεπτομέρειες μιας θήκης ή από τις Ρυθμίσεις. Δεν έχει δοκιμαστεί σε πραγματικό Canvas.</string>
     <string name="spool_tag_write">Εγγραφή ετικέτας καρουλιού</string>
     <string name="spool_tag_row_body">Προγραμματίστε ένα αυτοκόλλητο NFC που το Canvas διαβάζει ως καρούλι νήματος</string>
     <string name="spool_material">Υλικό</string>
@@ -446,6 +444,10 @@
     <string name="spool_tap">Πατήστε το καρούλι και μετά κρατήστε μια κενή ετικέτα NTAG213, 215 ή 216 στο πίσω μέρος του τηλεφώνου.</string>
     <string name="spool_desc">Καρούλι %1$s, χρώμα #%2$s, %3$d g</string>
     <string name="spool_failed">Η ετικέτα δεν γράφτηκε. Πατήστε το καρούλι και κρατήστε την ετικέτα ακίνητη μέχρι τον ήχο· οι κλειδωμένες ετικέτες δεν ξαναγράφονται.</string>
+    <string name="spool_copy">Αντιγραφή ετικέτας</string>
+    <string name="spool_read_hold">Κρατήστε μια ετικέτα καρουλιού στο πίσω μέρος του τηλεφώνου για να αντιγραφεί το νήμα της στη φόρμα.</string>
+    <string name="spool_copied">Η ετικέτα αντιγράφηκε. Πατήστε το καρούλι για να γραφτεί σε κενό αυτοκόλλητο.</string>
+    <string name="spool_read_failed">Δεν διαβάστηκε ετικέτα καρουλιού Canvas. Κρατήστε την σταθερή μέχρι τον ήχο.</string>
     <string name="spool_fix">Ελέγξτε το χρώμα (6 δεκαεξαδικά ψηφία) και τις θερμοκρασίες (150–400 °C, ελάχ. έως μέγ.).</string>
     <string name="spool_no_nfc">Αυτό το τηλέφωνο δεν έχει NFC.</string>
     <string name="spool_nfc_off">Το NFC είναι κλειστό.</string>

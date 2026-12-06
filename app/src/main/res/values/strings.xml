@@ -452,8 +452,6 @@
     <string name="lab_usb_body">Switch Files between the printer\'s storage and a USB drive. Untested: the USB folder name comes from the SDCP spec, not from a real printer.</string>
     <string name="lab_timelapse_title">Timelapses in History</string>
     <string name="lab_timelapse_body">Play a print\'s timelapse from History in your video app, and filter History to prints that have one. Untested on a real printer.</string>
-    <string name="lab_spool_title">Spool tags</string>
-    <string name="lab_spool_body">Write Canvas filament tags (NTAG213, 215 or 216 stickers) from a tray\'s details or from Settings. Untested on a real Canvas.</string>
     <string name="spool_tag_write">Write a spool tag</string>
     <string name="spool_tag_row_body">Program an NFC sticker the Canvas reads as a filament spool</string>
     <string name="spool_material">Material</string>
@@ -465,6 +463,10 @@
     <string name="spool_tap">Tap the spool, then hold a blank NTAG213, 215 or 216 tag to the back of the phone.</string>
     <string name="spool_desc">%1$s spool, color #%2$s, %3$d g</string>
     <string name="spool_failed">Couldn\'t write that tag. Tap the spool and hold the tag still until it beeps; locked tags can\'t be rewritten.</string>
+    <string name="spool_copy">Copy a tag</string>
+    <string name="spool_read_hold">Hold a spool tag to the back of the phone to copy its filament into the form.</string>
+    <string name="spool_copied">Copied that tag. Tap the spool to write it to a blank sticker.</string>
+    <string name="spool_read_failed">Couldn\'t read a Canvas spool tag. Hold it still until it beeps.</string>
     <string name="spool_fix">Check the color (6 hex digits) and the temperatures (150–400 °C, min up to max).</string>
     <string name="spool_no_nfc">This phone has no NFC.</string>
     <string name="spool_nfc_off">NFC is off.</string>

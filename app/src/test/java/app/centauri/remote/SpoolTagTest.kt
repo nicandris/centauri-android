@@ -20,6 +20,18 @@ class SpoolTagTest {
     }
 
     @Test
+    fun decodesWhatItEncodesAndElegoosOwnSpool() {
+        val black = hex("36eeeeeeee0000000080766500000000000000ff00be00e60000000000af03e80036c800")
+        assertEquals(SpoolTag.of(0, color = 0x000000), SpoolTag.decode(black))
+        val petgCf = SpoolTag(1, 1, 0x123456, 240, 270, grams = 500)
+        assertEquals(petgCf, SpoolTag.decode(petgCf.encode()))
+        // An unknown subtype is the family's plain one; an unknown material or a short read isn't a spool tag.
+        assertEquals(SpoolTag.of(0, color = 0x000000), SpoolTag.decode(black.copyOf().also { it[13] = 99 }))
+        assertEquals(null, SpoolTag.decode(ByteArray(36)))
+        assertEquals(null, SpoolTag.decode(black.copyOf(20)))
+    }
+
+    @Test
     fun trayPicksTheMatchingSubtype() {
         fun tray(type: String, name: String, color: Int? = 0x2F6FB5) = Tray(0, 0, true, type, name, "ELEGOO", color)
         assertEquals(SpoolTag(1, 5, 0x2F6FB5, 230, 260), SpoolTag.forTray(tray("PETG", "Rapid PETG")))
@@ -51,6 +63,7 @@ class SpoolTagTest {
         val tag = FakeTag()
         writeSpoolTag(data, tag::transceive)
         assertArrayEquals(data, tag.mem.copyOfRange(64, 100))
+        assertArrayEquals(data, readSpoolTag(tag::transceive))
         assertEquals(0, tag.mem.copyOfRange(100, 180).count { it != 0.toByte() })
         assertThrows(IllegalStateException::class.java) { writeSpoolTag(data, FakeTag(ignoreWrites = true)::transceive) }
     }
@@ -68,6 +81,15 @@ class SpoolTagTest {
         val silent = FakeTag(version = null)
         assertThrows(java.io.IOException::class.java) { writeSpoolTag(data, silent::transceive) }
         assertEquals(0, silent.writes)
+
+        // A formatted clone that doesn't answer GET_VERSION: its capability container sizes it (NTAG213, 144 bytes).
+        val clone = FakeTag(version = null).apply { byteArrayOf(0xE1.toByte(), 0x10, 0x12, 0).copyInto(mem, 12) }
+        writeSpoolTag(data, clone::transceive)
+        assertArrayEquals(data, clone.mem.copyOfRange(64, 100))
+        // An Ultralight's container says 48 bytes, so pages 16–24 aren't its user memory.
+        val ultralight = FakeTag(version = null).apply { byteArrayOf(0xE1.toByte(), 0x10, 0x06, 0).copyInto(mem, 12) }
+        assertThrows(IllegalStateException::class.java) { writeSpoolTag(data, ultralight::transceive) }
+        assertEquals(0, ultralight.writes)
 
         // Pages 16–40 would run into the NTAG213's lock bytes at page 40; the NTAG216 has room.
         val long = ByteArray(25 * 4) { 1 }

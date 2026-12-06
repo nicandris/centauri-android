@@ -204,15 +204,12 @@ fun SettingsScreen(
                 stringResource(R.string.update_auto_title), stringResource(R.string.update_auto_body), updateCheck,
                 onChange = Hub::setUpdateCheck,
             )
-            val labs by Hub.labs.collectAsStateWithLifecycle()
-            if (Lab.SPOOL_TAG in labs) ListItem(
+            ListItem(
                 supportingContent = { Text(stringResource(R.string.spool_tag_row_body)) },
                 modifier = Modifier.clickable(role = Role.Button) { spoolTag = true },
             ) { Text(stringResource(R.string.spool_tag_write)) }
-            if (Lab.SPOOL_TAG in labs) {
-                val spoolTab by Hub.spoolTab.collectAsStateWithLifecycle()
-                SwitchRow(stringResource(R.string.spool_tab_title), stringResource(R.string.spool_tab_body), spoolTab, onChange = Hub::setSpoolTab)
-            }
+            val spoolTab by Hub.spoolTab.collectAsStateWithLifecycle()
+            SwitchRow(stringResource(R.string.spool_tab_title), stringResource(R.string.spool_tab_body), spoolTab, onChange = Hub::setSpoolTab)
             ListItem(
                 supportingContent = { Text(stringResource(R.string.labs_row_body)) },
                 modifier = Modifier.clickable(role = Role.Button, onClick = onLabs),
