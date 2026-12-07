@@ -24,7 +24,10 @@ class HubTest {
     private val saved get() = app.getSharedPreferences("printer", 0)
 
     @Before
-    fun reset() = Hub.forget() // Hub is a process-wide object; tests share it
+    fun reset() { // Hub is a process-wide object; tests share it
+        Hub.forget()
+        Hub.setMoonraker(false)
+    }
 
     @Test
     fun theNotificationChannelsExistBeforeAnyPrintIsMonitored() {
@@ -332,5 +335,98 @@ class HubTest {
         assertNull(Hub.startChoices("m1"))
         assertEquals(choices, Hub.startChoices("m2"))
         Hub.forget() // nothing saved: nothing to remove
+    }
+
+    @Test
+    fun printersSavedBeforeBackendsAreSdcpAndOnlySdcpHasEveryFeature() {
+        Hub.pick(Printer("Shop", "192.168.1.20", "m1", "c1"))
+        saved.edit().remove("backend").commit() // as saved by an older version
+        Hub.init(app)
+        assertEquals(Backend.SDCP, Hub.client.value!!.printer.backend)
+        assertTrue(Hub.client.value is SdcpClient)
+        assertEquals(Feature.entries.toSet(), Hub.client.value!!.features)
+        Hub.startDemo()
+        assertEquals(Feature.entries.toSet() - Feature.FIND, Hub.client.value!!.features)
+    }
+
+    @Test
+    fun aMoonrakerPrinterIsOnlyConnectedWhileItsSwitchIsOn() = kotlinx.coroutines.runBlocking {
+        assertFalse(Hub.moonraker.value) // off until switched on
+        assertTrue(Hub.moonrakerSwitchAsks(true)) // on is always confirmed; off only when it disconnects the printer in use
+        assertFalse(Hub.moonrakerSwitchAsks(false))
+        val klipper = Printer("", "192.168.1.30", "moonraker:192.168.1.30", "", Backend.MOONRAKER)
+        Hub.setMoonraker(true)
+        Hub.pick(klipper)
+        assertTrue(Hub.client.value is MoonrakerClient)
+        assertTrue(Hub.moonrakerSwitchAsks(false))
+        Hub.rememberName("centauri") // its host name is saved like any printer's name
+        Hub.init(app) // next launch
+        assertTrue(Hub.moonraker.value)
+        assertEquals(klipper.copy(name = "centauri"), Hub.client.value!!.printer)
+        assertNull(Hub.relocate { listOf(klipper) }) // no discovery to ask
+
+        // Switched off: let go of at once, and not connected on the next launch either.
+        Hub.setMoonraker(false)
+        assertNull(Hub.client.value)
+        Hub.init(app)
+        assertFalse(Hub.moonraker.value)
+        assertNull(Hub.client.value)
+        // It stays saved, for when the switch goes back on: at the next launch, or from the demo (the way back to Settings).
+        Hub.setMoonraker(true)
+        assertEquals(klipper.copy(name = "centauri"), Hub.client.value!!.printer)
+        Hub.init(app)
+        assertEquals(klipper.copy(name = "centauri"), Hub.client.value!!.printer)
+        Hub.setMoonraker(false)
+        Hub.startDemo()
+        Hub.setMoonraker(true)
+        assertEquals(klipper.copy(name = "centauri"), Hub.client.value!!.printer)
+
+        // The switch leaves other printers alone.
+        val stock = Printer("Shop", "192.168.1.20", "m1", "c1")
+        Hub.pick(stock)
+        Hub.setMoonraker(false)
+        assertEquals(stock, Hub.client.value!!.printer)
+        Hub.init(app)
+        assertEquals(stock, Hub.client.value!!.printer)
+    }
+
+    @Test
+    fun aTypedInAddressIsAskedForMoonrakerOnlyWhileItsSwitchIsOn() = kotlinx.coroutines.runBlocking {
+        val server = mockwebserver3.MockWebServer().apply { start(java.net.InetAddress.getByName("127.0.0.1"), 0) }
+        val ip = "127.0.0.1"
+        // A UDP port where nothing answers discovery, and a short window to wait for it.
+        val silent = java.net.DatagramSocket(0, java.net.InetAddress.getLoopbackAddress())
+        suspend fun find() = Hub.findAt(ip, server.port, windowMs = 60, discoveryPort = silent.localPort)
+        // Off: SDCP discovery alone, as before.
+        assertNull(find())
+        assertNull(Hub.findAt(ip, windowMs = 60, discoveryPort = silent.localPort))
+        assertEquals(0, server.requestCount)
+
+        Hub.setMoonraker(true)
+        server.enqueue(mockwebserver3.MockResponse(body = """{"result":{"klippy_connected":true,"klippy_state":"ready","api_version_string":"1.5.0"}}"""))
+        assertEquals(Printer("", ip, "moonraker:$ip", "", Backend.MOONRAKER), find())
+        assertEquals("/server/info", server.takeRequest().url.encodedPath)
+        // Something else answering there, or nothing at all, is no printer.
+        server.enqueue(mockwebserver3.MockResponse(body = "<html>a router</html>"))
+        assertNull(find())
+        server.enqueue(mockwebserver3.MockResponse(code = 404))
+        assertNull(find())
+        val requests = server.requestCount
+
+        // A printer that answers SDCP discovery is that: nothing else is asked.
+        val stock = java.net.DatagramSocket(0, java.net.InetAddress.getLoopbackAddress())
+        kotlin.concurrent.thread {
+            val buf = ByteArray(64)
+            val probe = java.net.DatagramPacket(buf, buf.size).also(stock::receive)
+            val reply = """{"Id":"c1","Data":{"Name":"Shop","MainboardID":"m1"}}""".toByteArray()
+            stock.send(java.net.DatagramPacket(reply, reply.size, probe.socketAddress))
+        }
+        assertEquals(Printer("Shop", ip, "m1", "c1"), Hub.findAt(ip, server.port, windowMs = 5_000, discoveryPort = stock.localPort))
+        assertEquals(requests, server.requestCount)
+        stock.close()
+        server.close()
+        assertNull(find())
+        silent.close()
+        Hub.setMoonraker(false)
     }
 }

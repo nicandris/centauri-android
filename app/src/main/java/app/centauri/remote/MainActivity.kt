@@ -217,6 +217,7 @@ fun WelcomeScreen(onPick: (Printer) -> Unit, onDemo: () -> Unit) {
     var ip by rememberSaveable { mutableStateOf("") }
     var connecting by remember { mutableStateOf(false) }
     var failedIp by rememberSaveable { mutableStateOf<String?>(null) } // the typed-in IP nobody answered at
+    val moonraker by Hub.moonraker.collectAsStateWithLifecycle()
     val typed = ip.trim()
 
     LaunchedEffect(permitted, scan) {
@@ -232,7 +233,7 @@ fun WelcomeScreen(onPick: (Printer) -> Unit, onDemo: () -> Unit) {
         connecting = true
         failedIp = null
         scope.launch {
-            val p = discover(listOf(typed), untilFirst = true) { lanDatagramSocket(Hub.lan) }.firstOrNull()
+            val p = Hub.findAt(typed)
             connecting = false
             if (p != null) onPick(p) else failedIp = typed
         }
@@ -330,7 +331,8 @@ fun WelcomeScreen(onPick: (Printer) -> Unit, onDemo: () -> Unit) {
                         label = { Text(stringResource(R.string.welcome_ip_label)) },
                         supportingText = {
                             Text(
-                                failedIp?.let { stringResource(R.string.welcome_ip_failed, it) }
+                                // A Klipper printer answers only once its switch is on, and that is in Settings.
+                                failedIp?.let { stringResource(R.string.welcome_ip_failed, it) + if (moonraker) "" else "\n" + stringResource(R.string.welcome_ip_klipper) }
                                     ?: stringResource(if (malformed) R.string.welcome_ip_invalid else R.string.welcome_ip_hint),
                             )
                         },

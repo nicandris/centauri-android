@@ -532,4 +532,13 @@
     <string name="update_auto_title">Check for updates at start</string>
     <string name="update_auto_body">Asks GitHub for the latest version once when the app opens, and shows a banner when there is a newer one</string>
     <string name="update_dismiss">Dismiss</string>
+    <string name="moonraker_title">Klipper printers (experimental)</string>
+    <string name="moonraker_body">Connect to a Centauri Carbon running OpenCentauri COSMOS, by entering its IP address</string>
+    <string name="moonraker_warning_title">Turn on Klipper support?</string>
+    <string name="moonraker_warning_body">This is experimental support for printers running OpenCentauri COSMOS (Klipper and Moonraker firmware). So far it has only been tested against a simulated Klipper printer, not a real one; Canvas lanes, choosing the filament for a print and layer info couldn\'t be tested at all. Printers on stock firmware work as before.</string>
+    <string name="moonraker_enable">Turn on</string>
+    <string name="welcome_ip_klipper">Running Klipper (OpenCentauri COSMOS)? Try the demo below, switch on “Klipper printers” in its Settings, then exit the demo and enter the address again.</string>
+    <string name="moonraker_off_title">Turn off Klipper support?</string>
+    <string name="moonraker_off_body">This disconnects from this printer and its alerts stop, also for a print that is running. To come back, open the demo and switch it on again in Settings.</string>
+    <string name="moonraker_disable">Turn off</string>
 </resources>

@@ -33,14 +33,14 @@ import java.net.SocketTimeoutException
 import java.util.UUID
 import kotlin.coroutines.ContinuationInterceptor
 
-private const val MIN_RETRY_MS = 1_000L
+internal const val MIN_RETRY_MS = 1_000L
 private const val MAX_RETRY_MS = 30_000L
 private const val STATUS_POLL_MS = 10_000L
 private const val VIDEO_OFF_GRACE_MS = 1_500L
-private const val DISCOVERY_WINDOW_MS = 4_000L
+internal const val DISCOVERY_WINDOW_MS = 4_000L
 /** Wi-Fi power save often drops the first broadcast, so the probe goes out this many times across the window. */
 private const val DISCOVERY_BURSTS = 3
-private const val THUMBNAIL_PX = 256
+internal const val THUMBNAIL_PX = 256
 /** A thumbnail that failed this often (deleted file, not an image) won't load on the next poll either. */
 private const val THUMBNAIL_TRIES = 3
 

@@ -1,0 +1,1 @@
+- Experimental: connect to a Centauri Carbon running OpenCentauri COSMOS (Klipper and Moonraker). Switch it on in Settings, then enter the printer's IP address
