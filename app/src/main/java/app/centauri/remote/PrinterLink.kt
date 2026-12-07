@@ -6,12 +6,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** What only some printers can do; screens hide the controls for the ones a printer lacks. */
+enum class Feature {
+    RENAME, SKIP_PREHEAT, STOP_FEED, USB_STORAGE, ERROR_REASON,
+    /** The start form's plate side, auto leveling and timelapse. */
+    START_OPTIONS,
+    /** Looking for the printer at a new address ([Hub.relocate]). */
+    FIND,
+}
+
 /**
  * Everything the UI and the monitor service need from a printer. [SdcpClient] talks to a real
- * Centauri Carbon; [DemoPrinter] simulates one so the app can be tried without hardware.
+ * Centauri Carbon on stock firmware, [MoonrakerClient] to one running OpenCentauri COSMOS;
+ * [DemoPrinter] simulates one so the app can be tried without hardware.
  */
 interface PrinterLink {
     val printer: Printer
+    val features: Set<Feature> get() = ALL_FEATURES
     val connected: StateFlow<Boolean>
     val status: StateFlow<Status?>
     /** MJPEG URL while video is enabled and the printer agreed. */
@@ -75,6 +86,7 @@ interface PrinterLink {
     fun video(enable: Boolean)
 }
 
+private val ALL_FEATURES = Feature.entries.toSet()
 private val NO_VIDEO_PROBLEM: StateFlow<Int?> = MutableStateFlow<Int?>(null).asStateFlow()
 private val NO_ATTRIBUTES: StateFlow<org.json.JSONObject?> = MutableStateFlow<org.json.JSONObject?>(null).asStateFlow()
 private val NO_CLOCK: StateFlow<Long?> = MutableStateFlow<Long?>(null).asStateFlow()

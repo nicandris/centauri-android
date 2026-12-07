@@ -250,7 +250,7 @@ class LightTile : TileService() {
 fun setPrintAgainShortcut(ctx: Context, file: String) {
     val title = jobName(file).title
     if (title.isEmpty()) return // a shortcut needs a label
-    val open = openIntent(ctx, Destination.REPRINT).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_FILE, localPath(file))
+    val open = openIntent(ctx, Destination.REPRINT).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_FILE, Hub.client.value?.jobPath(file) ?: localPath(file))
     ShortcutManagerCompat.pushDynamicShortcut(
         ctx,
         ShortcutInfoCompat.Builder(ctx, PRINT_AGAIN_ID).setShortLabel(title)

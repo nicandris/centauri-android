@@ -189,6 +189,8 @@ class StatusTextTest {
     fun theStatusFileLivesUnderLocal() {
         assertEquals("/local/benchy.gcode", localPath("benchy.gcode"))
         assertEquals("/local/benchy.gcode", localPath("/local/benchy.gcode"))
+        val demo = DemoPrinter(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+        assertEquals("/local/benchy.gcode", demo.jobPath("benchy.gcode")) // stock firmware; Moonraker's is in MoonrakerClientTest
     }
 
     @Test

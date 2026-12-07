@@ -128,6 +128,8 @@ fun SettingsScreen(
     val printerName by c.name.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var spoolTag by remember { mutableStateOf(false) }
+    // The Klipper switch's new position while its confirmation is up.
+    var askMoonraker by remember { mutableStateOf<Boolean?>(null) }
     // The printer's web UI logo tells stock Elegoo firmware from OpenCentauri at a glance; nothing shown if it has none.
     val logo by produceState<Bitmap?>(null, c) { if (c !is DemoPrinter) value = printerLogo(http, c.printer.ip) }
     Scaffold(
@@ -143,10 +145,11 @@ fun SettingsScreen(
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).readableWidth().verticalScroll(rememberScrollState())) {
             Section(R.string.section_printer)
+            val renames = Feature.RENAME in c.features
             ListItem(
-                trailingContent = { Icon(painterResource(R.drawable.ic_edit), null) },
+                trailingContent = if (renames) ({ Icon(painterResource(R.drawable.ic_edit), null) }) else null,
                 modifier = Modifier.clickable(
-                    enabled = connected, onClickLabel = stringResource(R.string.rename_printer), role = Role.Button,
+                    enabled = connected && renames, onClickLabel = stringResource(R.string.rename_printer), role = Role.Button,
                 ) { dialog = SettingsDialog.RenamePrinter },
                 supportingContent = {
                     Text(
@@ -210,6 +213,11 @@ fun SettingsScreen(
             ) { Text(stringResource(R.string.spool_tag_write)) }
             val spoolTab by Hub.spoolTab.collectAsStateWithLifecycle()
             SwitchRow(stringResource(R.string.spool_tab_title), stringResource(R.string.spool_tab_body), spoolTab, onChange = Hub::setSpoolTab)
+            val moonraker by Hub.moonraker.collectAsStateWithLifecycle()
+            SwitchRow(
+                stringResource(R.string.moonraker_title), stringResource(R.string.moonraker_body), moonraker,
+                onChange = { if (Hub.moonrakerSwitchAsks(it)) askMoonraker = it else Hub.setMoonraker(it) },
+            )
             ListItem(
                 supportingContent = { Text(stringResource(R.string.labs_row_body)) },
                 modifier = Modifier.clickable(role = Role.Button, onClick = onLabs),
@@ -221,6 +229,14 @@ fun SettingsScreen(
     }
     SettingsDialogs(c, null, emptyList(), dialog, onSavePreset = {}) { dialog = null }
     if (spoolTag) SpoolTagSheet(SpoolTag.of(0)) { spoolTag = false }
+    askMoonraker?.let { on ->
+        ConfirmDialog(
+            title = stringResource(if (on) R.string.moonraker_warning_title else R.string.moonraker_off_title),
+            body = stringResource(if (on) R.string.moonraker_warning_body else R.string.moonraker_off_body),
+            confirm = stringResource(if (on) R.string.moonraker_enable else R.string.moonraker_disable),
+            onConfirm = { Hub.setMoonraker(on) }, destructive = !on,
+        ) { askMoonraker = null }
+    }
 }
 
 /** Settings-style pages on a tablet: one readable column, at most 640 dp wide, centred. */

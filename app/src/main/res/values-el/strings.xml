@@ -508,4 +508,13 @@
     <string name="update_auto_title">Έλεγχος για ενημερώσεις κατά την εκκίνηση</string>
     <string name="update_auto_body">Ρωτά το GitHub μία φορά για την τελευταία έκδοση όταν ανοίγει η εφαρμογή και δείχνει ένα πλαίσιο όταν υπάρχει νεότερη</string>
     <string name="update_dismiss">Κλείσιμο</string>
+    <string name="moonraker_title">Εκτυπωτές Klipper (πειραματικό)</string>
+    <string name="moonraker_body">Σύνδεση σε Centauri Carbon με OpenCentauri COSMOS, πληκτρολογώντας τη διεύθυνση IP του</string>
+    <string name="moonraker_warning_title">Ενεργοποίηση υποστήριξης Klipper;</string>
+    <string name="moonraker_warning_body">Πρόκειται για πειραματική υποστήριξη εκτυπωτών με OpenCentauri COSMOS (firmware Klipper και Moonraker). Μέχρι τώρα έχει δοκιμαστεί μόνο με προσομοιωμένο εκτυπωτή Klipper, όχι με πραγματικό· οι λωρίδες του Canvas, η επιλογή νήματος για μια εκτύπωση και οι πληροφορίες στρώσεων δεν μπόρεσαν να δοκιμαστούν καθόλου. Οι εκτυπωτές με το εργοστασιακό firmware λειτουργούν όπως πριν.</string>
+    <string name="moonraker_enable">Ενεργοποίηση</string>
+    <string name="welcome_ip_klipper">Τρέχει Klipper (OpenCentauri COSMOS); Δοκιμάστε το demo παρακάτω, ενεργοποιήστε το «Εκτυπωτές Klipper» στις Ρυθμίσεις του και μετά βγείτε από το demo και πληκτρολογήστε ξανά τη διεύθυνση.</string>
+    <string name="moonraker_off_title">Απενεργοποίηση υποστήριξης Klipper;</string>
+    <string name="moonraker_off_body">Θα αποσυνδεθείτε από αυτόν τον εκτυπωτή και οι ειδοποιήσεις του θα σταματήσουν, ακόμα και για εκτύπωση που βρίσκεται σε εξέλιξη. Για να επιστρέψετε, ανοίξτε το demo και ενεργοποιήστε το ξανά στις Ρυθμίσεις.</string>
+    <string name="moonraker_disable">Απενεργοποίηση</string>
 </resources>

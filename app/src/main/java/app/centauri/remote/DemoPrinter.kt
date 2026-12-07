@@ -39,6 +39,7 @@ enum class DemoScenario(@StringRes val label: Int) {
  */
 class DemoPrinter(private val scope: CoroutineScope) : PrinterLink {
     override val printer = Printer(name = "", ip = "demo", mainboardId = "demo", connId = "")
+    override val features = Feature.entries.toSet() - Feature.FIND // it has no address to look for
     override val stillFrame = R.drawable.demo_camera
     override val jobThumbnailRes get() = job?.thumb
 

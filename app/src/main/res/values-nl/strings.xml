@@ -508,4 +508,13 @@
     <string name="update_auto_title">Bij het openen op updates controleren</string>
     <string name="update_auto_body">Vraagt GitHub één keer bij het openen van de app naar de nieuwste versie en toont een balk als er een nieuwere is</string>
     <string name="update_dismiss">Sluiten</string>
+    <string name="moonraker_title">Klipper-printers (experimenteel)</string>
+    <string name="moonraker_body">Verbind met een Centauri Carbon met OpenCentauri COSMOS, door het IP-adres in te voeren</string>
+    <string name="moonraker_warning_title">Klipper-ondersteuning aanzetten?</string>
+    <string name="moonraker_warning_body">Dit is experimentele ondersteuning voor printers met OpenCentauri COSMOS (Klipper- en Moonraker-firmware). Tot nu toe is het alleen getest met een gesimuleerde Klipper-printer, niet met een echte; Canvas-banen, het filament voor een print kiezen en laaginformatie konden helemaal niet getest worden. Printers met de standaardfirmware werken zoals voorheen.</string>
+    <string name="moonraker_enable">Aanzetten</string>
+    <string name="welcome_ip_klipper">Draait hij Klipper (OpenCentauri COSMOS)? Probeer de demo hieronder, zet “Klipper-printers” aan in de Instellingen daarvan, verlaat dan de demo en voer het adres opnieuw in.</string>
+    <string name="moonraker_off_title">Klipper-ondersteuning uitzetten?</string>
+    <string name="moonraker_off_body">Dit verbreekt de verbinding met deze printer en de meldingen stoppen, ook voor een print die bezig is. Om terug te komen open je de demo en zet je het weer aan in Instellingen.</string>
+    <string name="moonraker_disable">Uitzetten</string>
 </resources>

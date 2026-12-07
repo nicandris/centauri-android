@@ -327,7 +327,7 @@ fun FilesScreen(
     // Paths ticked for a bulk delete (long press); a tap then ticks instead of opening.
     var selection by remember(c) { mutableStateOf<Set<String>>(emptySet()) }
     var usb by rememberSaveable { mutableStateOf(false) }
-    val storage = if (usb && Lab.USB_STORAGE in labs) STORAGE_USB else STORAGE_LOCAL
+    val storage = if (usb && Lab.USB_STORAGE in labs && Feature.USB_STORAGE in c.features) STORAGE_USB else STORAGE_LOCAL
     val change = rememberChange()
     val res = LocalResources.current
     val snack = LocalSnackbar.current
@@ -435,7 +435,7 @@ private fun FileList(
             onLoaded = { files -> onSelection(currentSelection intersect files.mapTo(HashSet()) { it.path }) },
             header = {
                 listTools(query) { query = it }
-                if (Lab.USB_STORAGE in labs) item {
+                if (Lab.USB_STORAGE in labs && Feature.USB_STORAGE in c.features) item {
                     // A drive that isn't plugged in can't be picked, unless it was picked before it went away.
                     val usbOk = usbConnected(attributes) || storage == STORAGE_USB
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp, 4.dp)) {
@@ -643,7 +643,7 @@ private fun StartPrintBody(
         // No Delete for the file that is printing.
         FileHeader(http, form, onDelete.takeUnless { isPrinting(form.file.path, st) })
         if (busy) Text(stringResource(R.string.blocked_busy), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else StartOptions(form, loaded, filament, st)
+        else StartOptions(form, loaded, filament, st, Feature.START_OPTIONS in c.features)
     }
     if (!busy) Button(
         onClick = start, enabled = blockerFor(st) == null && !form.sending,
@@ -654,9 +654,10 @@ private fun StartPrintBody(
 }
 
 @Composable
-private fun StartOptions(form: StartPrint, loaded: List<Tray>, filament: String?, st: Status?) {
+private fun StartOptions(form: StartPrint, loaded: List<Tray>, filament: String?, st: Status?, options: Boolean) {
     val res = LocalResources.current
-    if (form.editing) {
+    // Plate, leveling and timelapse are the stock firmware's; other printers get the tray picker alone.
+    if (options && form.editing) {
         Text(stringResource(R.string.plate_side), style = MaterialTheme.typography.labelLarge)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             listOf(R.string.plate_textured, R.string.plate_smooth).forEachIndexed { i, label ->
@@ -665,7 +666,7 @@ private fun StartOptions(form: StartPrint, loaded: List<Tray>, filament: String?
                 }
             }
         }
-    } else Row(verticalAlignment = Alignment.CenterVertically) {
+    } else if (options) Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             StartChoices(form.plate, form.autoLevel, form.timelapse).summary(res), Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
@@ -673,7 +674,7 @@ private fun StartOptions(form: StartPrint, loaded: List<Tray>, filament: String?
         TextButton(onClick = { form.editing = true }) { Text(stringResource(R.string.start_options_edit)) }
     }
     TrayPicker(form, loaded, filament)
-    if (form.editing) {
+    if (options && form.editing) {
         CheckRow(R.string.auto_level, form.autoLevel) { form.autoLevel = it }
         CheckRow(R.string.timelapse, form.timelapse) { form.timelapse = it }
     }

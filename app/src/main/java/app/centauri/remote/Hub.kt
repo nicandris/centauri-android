@@ -87,6 +87,10 @@ object Hub {
     /** A bottom-bar tab for writing spool tags, while that lab is on; off by default. */
     val spoolTab: StateFlow<Boolean> = _spoolTab.asStateFlow()
 
+    private val _moonraker = MutableStateFlow(false)
+    /** Experimental: printers running OpenCentauri COSMOS (Klipper + Moonraker); off by default. */
+    val moonraker: StateFlow<Boolean> = _moonraker.asStateFlow()
+
     private val _updateCheck = MutableStateFlow(true)
     /** Ask GitHub for a newer version when the app starts; on by default. */
     val updateCheck: StateFlow<Boolean> = _updateCheck.asStateFlow()
@@ -115,7 +119,7 @@ object Hub {
         nameSaver?.cancel()
         addressSaver?.cancel()
         // Saves the printer's own name, also after a rename on its touchscreen; the demo isn't saved.
-        if (c is SdcpClient) nameSaver = scope.launch { c.name.collect(::rememberName) }
+        if (c != null && c !is DemoPrinter) nameSaver = scope.launch { c.name.collect(::rememberName) }
     }
 
     fun init(app: Application) {
@@ -139,27 +143,52 @@ object Hub {
         _dynamicColor.value = prefs.getBoolean(KEY_DYNAMIC_COLOR, false)
         _spoolTab.value = prefs.getBoolean(KEY_SPOOL_TAB, false)
         _updateCheck.value = prefs.getBoolean(KEY_UPDATE_CHECK, true)
+        _moonraker.value = prefs.getBoolean(KEY_MOONRAKER, false)
         _order.value = ListOrder(
             SortBy.entries.firstOrNull { it.name == prefs.getString(KEY_SORT, null) } ?: SortBy.NEWEST,
             prefs.getBoolean(KEY_UNKNOWN_FIRST, true),
         )
+        restore()
+    }
+
+    /** Connects to the saved printer, if there is one; a Moonraker one only while its switch is on (it stays saved meanwhile). */
+    private fun restore() {
         val ip = prefs.getString(KEY_IP, null) ?: return
         val p = Printer(
             prefs.getString(KEY_NAME, "")!!, ip, prefs.getString(KEY_ID, "")!!, prefs.getString(KEY_CONN, "")!!,
+            // Saved before there were backends: SDCP.
+            Backend.entries.firstOrNull { it.name == prefs.getString(KEY_BACKEND, null) } ?: Backend.SDCP,
         )
-        use(SdcpClient(http, p, scope))
+        if (p.backend == Backend.MOONRAKER && !_moonraker.value) return
+        _client.value?.shutdown()
+        use(connect(p))
+    }
+
+    private fun connect(p: Printer): PrinterLink = when (p.backend) {
+        Backend.SDCP -> SdcpClient(http, p, scope)
+        Backend.MOONRAKER -> MoonrakerClient(http, p, scope)
     }
 
     fun pick(p: Printer) {
         save(p)
         _client.value?.shutdown()
-        use(SdcpClient(http, p, scope))
+        use(connect(p))
     }
 
     private fun save(p: Printer) = prefs.edit {
         putString(KEY_IP, p.ip); putString(KEY_NAME, p.name)
-        putString(KEY_ID, p.mainboardId); putString(KEY_CONN, p.connId)
+        putString(KEY_ID, p.mainboardId); putString(KEY_CONN, p.connId); putString(KEY_BACKEND, p.backend.name)
     }
+
+    /**
+     * The printer at a typed-in address: SDCP discovery as ever, then, only while the Moonraker switch is on,
+     * its /server/info (COSMOS answers no discovery). Null when neither answers.
+     */
+    suspend fun findAt(
+        ip: String, port: Int = MOONRAKER_PORT, windowMs: Long = DISCOVERY_WINDOW_MS, discoveryPort: Int = DISCOVERY_PORT,
+    ): Printer? =
+        discover(listOf(ip), untilFirst = true, windowMs, discoveryPort) { lanDatagramSocket(lan) }.firstOrNull()
+            ?: if (_moonraker.value) probeMoonraker(http, ip, port) else null
 
     /**
      * Connects to [p], an address nobody chose: a discovery reply is one unauthenticated UDP packet, whose
@@ -168,7 +197,7 @@ object Hub {
      */
     private fun adopt(p: Printer) {
         _client.value?.shutdown()
-        val next = SdcpClient(http, p, scope)
+        val next = SdcpClient(http, p, scope) // only SDCP printers are looked for ([relocate])
         use(next)
         addressSaver = scope.launch { next.identified.first { it }; save(p) }
     }
@@ -176,7 +205,7 @@ object Hub {
     /**
      * The saved printer stopped answering: look for its mainboard id on the network. At the same address it
      * just reconnects; at a new one (DHCP gave it another) nothing changes until [moveTo] is called with it.
-     * Returns where it answered; null when it didn't, or for the demo.
+     * Returns where it answered; null when it didn't, or for the demo or a Moonraker printer (no discovery to ask).
      */
     suspend fun relocate(find: suspend () -> List<Printer> = ::scan): Printer? {
         val c = _client.value as? SdcpClient
@@ -215,7 +244,10 @@ object Hub {
         _client.value?.shutdown()
         // Its remembered start choices go with it.
         val id = prefs.getString(KEY_ID, null)
-        prefs.edit { remove(KEY_IP); remove(KEY_NAME); remove(KEY_ID); remove(KEY_CONN); if (id != null) remove(KEY_START + id) }
+        prefs.edit {
+            remove(KEY_IP); remove(KEY_NAME); remove(KEY_ID); remove(KEY_CONN); remove(KEY_BACKEND)
+            if (id != null) remove(KEY_START + id)
+        }
         use(null)
     }
 
@@ -270,6 +302,23 @@ object Hub {
     fun setSpoolTab(on: Boolean) {
         prefs.edit { putBoolean(KEY_SPOOL_TAB, on) }
         _spoolTab.value = on
+    }
+
+    /** Whether switching to [on] is confirmed first: on always (experimental), off when it disconnects the printer in use. */
+    fun moonrakerSwitchAsks(on: Boolean) = on || _client.value?.printer?.backend == Backend.MOONRAKER
+
+    /**
+     * Switching it off lets go of a connected Moonraker printer: back to the welcome screen, as if none was saved.
+     * Switching it on from the demo (the way back to this switch) returns to the saved one.
+     */
+    fun setMoonraker(on: Boolean) {
+        prefs.edit { putBoolean(KEY_MOONRAKER, on) }
+        _moonraker.value = on
+        val c = _client.value
+        if (!on && c?.printer?.backend == Backend.MOONRAKER) {
+            c.shutdown()
+            use(null)
+        } else if (on && (c == null || c is DemoPrinter)) restore()
     }
 
     fun setUpdateCheck(on: Boolean) {
@@ -335,6 +384,8 @@ object Hub {
     private const val KEY_NAME = "name"
     private const val KEY_ID = "id"
     private const val KEY_CONN = "conn"
+    private const val KEY_BACKEND = "backend"
+    private const val KEY_MOONRAKER = "moonraker"
     private const val KEY_NOTIFY = "notify"
     private const val KEY_PRESETS = "presets"
     private const val KEY_UPDATE_CHECK = "updateCheck"

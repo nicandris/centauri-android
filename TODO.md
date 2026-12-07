@@ -30,6 +30,10 @@ What's not done yet, and why. Command numbers are SDCP `Cmd` ids (see `Protocol.
 
 ## Not verified on hardware
 
+- Klipper printers (OpenCentauri COSMOS over Moonraker, the experimental switch in Settings): run only
+  against a virtual Klipper printer with a simulated MCU and COSMOS's object names added by hand. Nothing
+  has met a real COSMOS machine (light, fans, chamber sensor, webcam on :8080, port 80 without an API key,
+  jog/home/heaters); Canvas lanes, `SET_MAP` for a chosen tray and layer info couldn't be tested at all.
 - Spool tags (Lab): writes pages 16–24 of an NTAG213 the way Elegoo's own spools are laid out
   (OpenCentauri/Elegoo-Tag-Library dumps; codes from Savion/elegoo-rfid-editor). Only plain PLA
   is confirmed by real dumps; no tag written by the app has been put on a Canvas yet.

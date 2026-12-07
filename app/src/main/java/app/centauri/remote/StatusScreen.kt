@@ -245,7 +245,7 @@ private fun Offline(c: PrinterLink, onChangePrinter: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FilledTonalButton(onClick = c::reconnect) { Text(stringResource(R.string.retry)) }
-        if (c is SdcpClient) OutlinedButton(
+        if (Feature.FIND in c.features) OutlinedButton(
             onClick = {
                 val was = c.printer.ip
                 scope.launch {
@@ -503,7 +503,7 @@ private fun JobCard(
     // Why it stopped (runout, jam, came loose…) is only in the job's history details.
     val reason by produceState<Int?>(null, p.taskId, s) {
         value = null
-        if (!(printStatusIsError(s) || s == PrintState.PAUSED) || p.taskId.isEmpty()) return@produceState
+        if (!(printStatusIsError(s) || s == PrintState.PAUSED) || p.taskId.isEmpty() || Feature.ERROR_REASON !in c.features) return@produceState
         // One lost answer mustn't leave "Printer error" up for as long as the state lasts: ask again, a little slower each time.
         var wait = 2_000L
         while (true) {
@@ -573,7 +573,7 @@ private fun JobCard(
                     Text(stringResource(R.string.took, formatDuration(res, p.elapsedS)), style = MaterialTheme.typography.bodyLarge)
                     FinalFrame(p.taskId)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(onClick = { reprint = localPath(p.file) }) { Text(stringResource(R.string.history_print_again)) }
+                        Button(onClick = { reprint = c.jobPath(p.file) }) { Text(stringResource(R.string.history_print_again)) }
                         OutlinedButton(onClick = onChooseFile) { Text(stringResource(R.string.print_another)) }
                     }
                 }
@@ -615,11 +615,11 @@ private fun JobCard(
                     JobButtons(c, s, name.title, live, pending, send) { confirm = it }
                     // The printer's own screen offers these during the matching step only.
                     if (Lab.PRINT_STEPS in labs) when (s) {
-                        PrintState.PREHEATING -> OutlinedButton(onClick = { command(c.skipPreheat()) }, enabled = live) {
+                        PrintState.PREHEATING -> if (Feature.SKIP_PREHEAT in c.features) OutlinedButton(onClick = { command(c.skipPreheat()) }, enabled = live) {
                             Text(stringResource(R.string.skip_preheat))
                             LabsBadge()
                         }
-                        PrintState.AUTO_FEEDING -> OutlinedButton(onClick = { command(c.stopFeed()) }, enabled = live) {
+                        PrintState.AUTO_FEEDING -> if (Feature.STOP_FEED in c.features) OutlinedButton(onClick = { command(c.stopFeed()) }, enabled = live) {
                             Text(stringResource(R.string.stop_feed))
                             LabsBadge()
                         }

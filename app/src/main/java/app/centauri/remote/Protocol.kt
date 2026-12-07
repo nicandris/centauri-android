@@ -84,7 +84,13 @@ val SPEED_PRESETS = listOf(
     130 to R.string.speed_sport, 160 to R.string.speed_ludicrous,
 )
 
-data class Printer(val name: String, val ip: String, val mainboardId: String, val connId: String)
+/** The protocol a printer speaks: stock firmware's SDCP, or Moonraker on OpenCentauri COSMOS (Klipper). */
+enum class Backend { SDCP, MOONRAKER }
+
+/** [mainboardId] keys what the app remembers per printer; for Moonraker it comes from [moonrakerPrinter] and [connId] is "". */
+data class Printer(
+    val name: String, val ip: String, val mainboardId: String, val connId: String, val backend: Backend = Backend.SDCP,
+)
 
 data class PrinterFile(val path: String, val sizeBytes: Long, val created: Long)
 
@@ -150,7 +156,7 @@ fun parseStatus(s: JSONObject): Status {
     )
 }
 
-private fun JSONArray?.objects(): List<JSONObject> =
+internal fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
 /**
@@ -234,6 +240,10 @@ data class Canvas(val trays: List<Tray>, val activeCanvas: Int, val activeTray: 
     fun isActive(t: Tray) = t.canvasId == activeCanvas && t.trayId == activeTray
 }
 
+/** "#RRGGBB" or "RRGGBB" as 0xRRGGBB; null for anything else. Hex digits only: toIntOrNull alone would take a sign ("-1234f"). */
+fun hexColor(s: String): Int? = s.removePrefix("#")
+    .takeIf { h -> h.length == 6 && h.all { c -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F' } }?.toIntOrNull(16)
+
 /** The printer pads empty tray fields with dashes or "?"; treat those as blank. */
 private fun JSONObject.text(key: String) = optString(key).trim().takeUnless { it.startsWith("—") || it == "?" || it == "-" } ?: ""
 
@@ -248,9 +258,7 @@ fun parseCanvas(data: JSONObject): Canvas {
             Tray(
                 canvasId = unit.optInt("canvas_id"), trayId = it.optInt("tray_id"), loaded = it.optInt("status") != 0, // 0 empty, 1 pre-loaded, 2 loaded (feeding)
                 type = it.text("filament_type"), name = it.text("filament_name"), brand = it.text("brand"),
-                // Hex digits only: toIntOrNull alone would take a sign ("-1234f").
-                color = it.optString("filament_color").removePrefix("#")
-                    .takeIf { h -> h.length == 6 && h.all { c -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F' } }?.toIntOrNull(16),
+                color = hexColor(it.optString("filament_color")),
             )
         }
     }
