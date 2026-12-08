@@ -91,7 +91,8 @@ Robolectric's own runtime jars are downloaded outside this check.
 1. In the PR, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` for `main`'s
    `versionCode`. No notes, no release (docs, CI and dependency bumps wait for the next one).
 2. Merge. The workflow tests and builds unsigned, signs in a separate job that runs no build code,
-   publishes `v<versionName>`, then pushes the next patch version to `main` with `[skip ci]`. For a
+   publishes `v<versionName>`, then pushes the next patch version to `main` with `[skip ci]` (and records the
+   released `versionCode=versionName` in `app/versions.properties` for the in-app release notes). For a
    minor or major release, bump `versionName` in the PR.
 3. Let it finish before merging the next PR with notes.
 

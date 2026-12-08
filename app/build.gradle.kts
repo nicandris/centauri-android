@@ -102,6 +102,37 @@ dependencies {
     testImplementation(libs.robolectric)
 }
 
+// The release notes (the changelogs GitHub and F-Droid show) as one asset for About → What's new: each
+// release's versionName on a line, then its notes, newest first, a blank line between releases.
+abstract class ReleaseNotes : DefaultTask() {
+    @get:InputDirectory abstract val notes: DirectoryProperty
+    @get:InputFile abstract val versions: RegularFileProperty
+    @get:Input abstract val current: MapProperty<String, String>
+    @get:OutputDirectory abstract val out: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val names = Properties().apply { versions.get().asFile.inputStream().use(::load) }
+        current.get().forEach { (code, name) -> names[code] = name }
+        val text = notes.get().asFile.listFiles { f -> f.name.matches(Regex("""\d+\.txt""")) }.orEmpty()
+            .sortedByDescending { it.nameWithoutExtension.toInt() }
+            .joinToString("\n") { f ->
+                val name = names.getProperty(f.nameWithoutExtension)
+                    ?: throw GradleException("No versionName for ${f.name}: add ${f.nameWithoutExtension}=<name> to ${versions.get().asFile}")
+                "$name\n" + f.readLines().filter { it.isNotBlank() }.joinToString("\n") + "\n"
+            }
+        out.get().file("release-notes.txt").asFile.writeText(text)
+    }
+}
+
+val releaseNotes = tasks.register<ReleaseNotes>("releaseNotes") {
+    notes.set(rootProject.layout.projectDirectory.dir("fastlane/metadata/android/en-US/changelogs"))
+    versions.set(layout.projectDirectory.file("versions.properties"))
+    current.put(android.defaultConfig.versionCode.toString(), android.defaultConfig.versionName.orEmpty())
+    out.set(layout.buildDirectory.dir("generated/releaseNotes"))
+}
+androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(releaseNotes, ReleaseNotes::out) }
+
 // ./gradlew verifyDebugUnitTestCoverage: fails when unit tests stop covering the non-UI code
 // (Compose screens are left to manual testing, see TODO.md).
 tasks.register<JacocoCoverageVerification>("verifyDebugUnitTestCoverage") {

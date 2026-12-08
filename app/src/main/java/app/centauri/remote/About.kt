@@ -9,6 +9,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -63,6 +69,8 @@ private val LIBRARIES = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(firmware: String, onBack: () -> Unit) {
+    var whatsNew by remember { mutableStateOf(false) }
+    if (whatsNew) return WhatsNewScreen(onBack = { whatsNew = false })
     BackHandler(onBack = onBack)
     val version = appVersion()
     val open = rememberOpenLink()
@@ -99,7 +107,7 @@ fun AboutScreen(firmware: String, onBack: () -> Unit) {
             }
             LinkRow(R.string.about_source, stringResource(R.string.about_source_body)) { open(REPO_URL) }
             LinkRow(R.string.about_report, stringResource(R.string.about_report_body)) { open(issueUrl("", firmware, version)) }
-            LinkRow(R.string.about_whats_new, stringResource(R.string.about_whats_new_body)) { open(RELEASES_URL) }
+            LinkRow(R.string.about_whats_new, stringResource(R.string.about_whats_new_body)) { whatsNew = true }
             if (BuildConfig.UPDATE_CHECK) UpdateRow(version, open)
             ListItem(
                 supportingContent = { Text(stringResource(R.string.about_privacy_body)) },
@@ -115,6 +123,43 @@ fun AboutScreen(firmware: String, onBack: () -> Unit) {
             )
             LIBRARIES.forEach { (name, license) ->
                 ListItem(supportingContent = { Text(license) }, colors = transparentRow()) { Text(name) }
+            }
+        }
+    }
+}
+
+/** Every release's notes, bundled with the app (English only, like the store's). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WhatsNewScreen(onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val ctx = LocalContext.current
+    val releases = remember(ctx) { releaseNotes(ctx.assets) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.about_whats_new)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) }
+                },
+            )
+        },
+    ) { pad ->
+        LazyColumn(Modifier.fillMaxSize().padding(pad).readableWidth(), contentPadding = PaddingValues(16.dp)) {
+            releases.forEach { release ->
+                item(key = release.version) {
+                    Text(
+                        stringResource(R.string.about_version, release.version),
+                        Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                items(release.notes) { note ->
+                    Row(Modifier.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("•", Modifier.clearAndSetSemantics {})
+                        Text(note)
+                    }
+                }
             }
         }
     }
