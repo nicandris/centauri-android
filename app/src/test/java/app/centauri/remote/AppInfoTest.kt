@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 
 /** Links out of the app, and the in-app language. */
 @RunWith(RobolectricTestRunner::class)
@@ -88,5 +89,20 @@ class AppInfoTest {
         assertEquals(UpdateCheck.Failed, checkForUpdate(lanOnly, "0.8.1", url))
         server.close()
         assertEquals(LATEST_RELEASE_URL, "https://api.github.com/repos/nicandris/centauri-android/releases/latest")
+    }
+
+    @Test
+    fun releaseNotesAreReadNewestFirst() {
+        assertEquals(
+            listOf(Release("1.1.0", listOf("New", "Fix: old")), Release("0.4.0", listOf("Tablets"))),
+            parseReleaseNotes("1.1.0\n- New\n- Fix: old\n\n0.4.0\n- Tablets\n"),
+        )
+        assertEquals(emptyList<Release>(), parseReleaseNotes(""))
+        // The asset the build bundles: every release with notes, named by its versionName.
+        val bundled = releaseNotes(RuntimeEnvironment.getApplication().assets)
+        assertTrue(bundled.zipWithNext().all { (a, b) -> compareVersions(a.version, b.version)!! > 0 })
+        assertEquals("0.4.0", bundled.last().version)
+        assertTrue(bundled.first { it.version == "1.1.0" }.notes.single().contains("COSMOS"))
+        assertTrue(bundled.all { r -> r.notes.isNotEmpty() && r.notes.none { it.startsWith("- ") } })
     }
 }

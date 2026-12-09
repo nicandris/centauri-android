@@ -166,6 +166,8 @@ jobs:
             if ! grep -qx " *versionName = \"$VERSION_NAME\"" app/build.gradle.kts; then
               echo "::notice::main is no longer at $VERSION_NAME; leaving its version alone"; exit 0
             fi
+            # The in-app release notes name this release by its versionName.
+            grep -qx "$VERSION_CODE=.*" app/versions.properties || echo "$VERSION_CODE=$VERSION_NAME" >> app/versions.properties
             sed -i "s/^\( *\)versionCode = $VERSION_CODE$/\1versionCode = $((VERSION_CODE + 1))/; s/^\( *\)versionName = \"${VERSION_NAME//./\\.}\"$/\1versionName = \"$next\"/" app/build.gradle.kts
             git commit -qam "Version $next [skip ci]"
             if git push -q "$remote" HEAD:main; then exit 0; fi

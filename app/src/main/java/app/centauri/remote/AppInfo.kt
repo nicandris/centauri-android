@@ -1,5 +1,6 @@
 package app.centauri.remote
 
+import android.content.res.AssetManager
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -64,3 +65,15 @@ val LANGUAGES = listOf("", "en", "nl", "el")
 /** Which of [LANGUAGES] a locale list ("nl-NL,en") picks; "" when it's empty or not one we ship. */
 fun languageChoice(tags: String): String =
     tags.substringBefore(',').substringBefore('-').lowercase().takeIf { it in LANGUAGES }.orEmpty()
+
+/** One release in About → What's new: its [version] ("1.1.0") and what changed. */
+data class Release(val version: String, val notes: List<String>)
+
+/** The release notes bundled at build time (app/build.gradle.kts, "releaseNotes"), newest first. */
+fun releaseNotes(assets: AssetManager): List<Release> =
+    parseReleaseNotes(assets.open("release-notes.txt").bufferedReader().use { it.readText() })
+
+/** Blocks split by a blank line: a version line, then its notes ("- " dropped). */
+fun parseReleaseNotes(text: String): List<Release> =
+    text.split("\n\n").map { it.trim().lines() }.filter { it.first().isNotEmpty() }
+        .map { lines -> Release(lines.first(), lines.drop(1).map { it.removePrefix("- ") }) }
