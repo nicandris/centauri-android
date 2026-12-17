@@ -8,7 +8,7 @@ lifecycle = "2.11.1"
 coroutines = "1.11.0"
 okhttp = "5.5.1"
 junit = "4.13.2"
-json = "20260814"
+json = "20261213"
 robolectric = "4.18.1"
 
 [libraries]
