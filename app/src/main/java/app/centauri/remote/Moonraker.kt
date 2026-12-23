@@ -513,11 +513,13 @@ class MoonrakerClient(
             "SET_FAN_SPEED FAN=aux_fan SPEED=${aux.coerceIn(0, 100) / 100.0}\n" +
             "SET_FAN_SPEED FAN=case_fan SPEED=${box.coerceIn(0, 100) / 100.0}",
     )
+    /** Klipper runs gcode sent mid-print between the job's own lines: a dialog left open must not move the head then. */
+    private val busy get() = status.value?.idle == false
     /** [axis] is the letters to home: "XYZ" homes all. */
-    override fun home(axis: String) = gcode("G28 " + axis.toList().joinToString(" "))
+    override fun home(axis: String) = !busy && gcode("G28 " + axis.toList().joinToString(" "))
     /** A relative move, then back to absolute. Capped at 10 mm like the stock firmware's. */
     override fun jog(axis: String, mm: Double) =
-        gcode("G91\nG1 $axis${mm.coerceIn(-10.0, 10.0)} F${if (axis == "Z") 600 else 6000}\nG90")
+        !busy && gcode("G91\nG1 $axis${mm.coerceIn(-10.0, 10.0)} F${if (axis == "Z") 600 else 6000}\nG90")
     override fun skipPreheat() = false
     override fun stopFeed() = false
 

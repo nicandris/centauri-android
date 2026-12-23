@@ -375,6 +375,14 @@ class SdcpClientTest {
     }
 
     @Test
+    fun theHeadIsNotHomedOrMovedUnderARunningPrint() {
+        connect()
+        push("status", JSONObject().put("Status", JSONObject().put("PrintInfo", JSONObject().put("Status", PrintState.PRINTING))))
+        waitFor("the status") { client.status.value?.idle == false }
+        onMain { assertFalse(client.home("XYZ") || client.jog("Z", -10.0)) }
+    }
+
+    @Test
     fun jogIsCappedAndPreheatAndFeedCommandsGoOut() {
         connect()
         onMain { assertTrue(client.jog("Z", -50.0) && client.jog("X", 0.1) && client.skipPreheat() && client.stopFeed()) }
