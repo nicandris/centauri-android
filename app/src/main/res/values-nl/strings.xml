@@ -517,4 +517,18 @@
     <string name="moonraker_off_title">Klipper-ondersteuning uitzetten?</string>
     <string name="moonraker_off_body">Dit verbreekt de verbinding met deze printer en de meldingen stoppen, ook voor een print die bezig is. Om terug te komen open je de demo en zet je het weer aan in Instellingen.</string>
     <string name="moonraker_disable">Uitzetten</string>
+    <!-- COSMOS: pause reasons, a tray per filament, skipping an object -->
+    <string name="reason_tangle">Filament zit vast op de spoel</string>
+    <string name="reason_cover">De voorkap van de printkop is losgeraakt</string>
+    <string name="err_tray_map">de Canvas nam de vakkeuze niet over, dus er is niets gestart</string>
+    <string name="filament_number">Filament %1$d</string>
+    <string name="trays_too_few">Filamenten in dit bestand: %1$d. Geladen vakken: %2$d.</string>
+    <string name="tray_wrong_material">Vak %1$s bevat %2$s, maar het bestand is gesliced voor %3$s.</string>
+    <string name="tray_too_little">Vak %1$s heeft nog ongeveer %2$.0f g; hiervoor is %3$.0f g nodig.</string>
+    <string name="skip_object">Object overslaan</string>
+    <string name="skip_object_title">Object %1$d (%2$s) overslaan?</string>
+    <string name="skip_object_body">De printer laat het onaf en gaat verder met de andere. Dit kan niet ongedaan worden gemaakt.</string>
+    <string name="skip_object_confirm">Overslaan</string>
+    <string name="object_skipped">overgeslagen</string>
+    <string name="object_printing">wordt nu geprint</string>
 </resources>

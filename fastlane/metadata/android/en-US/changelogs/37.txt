@@ -1,0 +1,3 @@
+- Klipper printers (OpenCentauri COSMOS, experimental): the app says why a print paused: tangled filament, an empty tray, the front cover, or the printer's own error
+- Klipper printers: pick a Canvas tray for each filament of a multi-color file; the app suggests the best match and warns about the wrong material or too little filament
+- Klipper printers: skip one object of a print that went wrong and finish the others

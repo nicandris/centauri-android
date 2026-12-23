@@ -70,6 +70,9 @@ class MoonrakerClientTest {
         else -> "ok"
     }
 
+    /** The client's clock, ms. */
+    @Volatile private var clock = 100_000L
+
     private lateinit var client: MoonrakerClient
 
     private fun upgrade() = MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
@@ -88,7 +91,7 @@ class MoonrakerClientTest {
     }).build()
 
     private fun newClient(ip: String = server.hostName, timeoutMs: Long = 300, retryMs: Long = 1_000) =
-        MoonrakerClient(OkHttpClient(), Printer("", ip, "moonraker:$ip", "", Backend.MOONRAKER), scope, server.port, timeoutMs, retryMs)
+        MoonrakerClient(OkHttpClient(), Printer("", ip, "moonraker:$ip", "", Backend.MOONRAKER), scope, server.port, timeoutMs, retryMs) { clock }
             .also { client = it }
 
     @Before
@@ -474,10 +477,25 @@ class MoonrakerClientTest {
         assertEquals("cube.gcode", sent("printer.print.start").single().getString("filename"))
         assertEquals(emptyList<String>(), scripts())
 
-        assertEquals(0, client.startPrint("cube.gcode", false, false, 0, Tray(0, 2, true, "PLA", "", "", null)))
+        fun maps(vararg lanes: Pair<Int, String>) = { _: JSONObject ->
+            JSONObject().put("status", JSONObject().apply { lanes.forEach { (n, map) -> put("AFC_canvas_lane CANVAS_$n", JSONObject("""{"map":$map}""")) } })
+        }
+        fun tray(id: Int) = Tray(0, id, true, "PLA", "", "", null)
+        answers["printer.objects.query"] = maps(3 to """["T0"]""")
+        assertEquals(0, client.startPrint("cube.gcode", false, false, 0, mapOf(0 to tray(2))))
         val order = received.map { it.getString("method") }.filter { it == "printer.gcode.script" || it == "printer.print.start" }
         assertEquals(listOf("printer.print.start", "printer.gcode.script", "printer.print.start"), order)
         assertEquals(listOf("SET_MAP LANE=CANVAS_3 MAP=T0"), scripts())
+        assertEquals("""{"objects":{"AFC_canvas_lane CANVAS_3":["map"]}}""", sent("printer.objects.query").single().toString())
+
+        // Several colors: a lane per tool.
+        answers["printer.objects.query"] = maps(1 to """["T3"]""", 4 to "\"T0\"")
+        assertEquals(0, client.startPrint("cube.gcode", false, false, 0, mapOf(0 to tray(3), 3 to tray(0))))
+        assertEquals(listOf("SET_MAP LANE=CANVAS_4 MAP=T0", "SET_MAP LANE=CANVAS_1 MAP=T3"), scripts().drop(1))
+        // AFC says "ok" to a mapping it refuses: only the lanes show it, and nothing starts.
+        val before = sent("printer.print.start").size
+        failsWith(R.string.err_tray_map) { client.startPrint("cube.gcode", false, false, 0, mapOf(0 to tray(3), 4 to tray(0))) }
+        assertEquals(before, sent("printer.print.start").size)
 
         // Moonraker's own code when it refuses, -1 when the error names none.
         answers["printer.print.start"] = { error(400) }
@@ -487,7 +505,7 @@ class MoonrakerClientTest {
         // A refused tray mapping starts nothing.
         answers["printer.gcode.script"] = { error(-32601) }
         val starts = sent("printer.print.start").size
-        assertEquals(-32601, client.startPrint("cube.gcode", false, false, 0, Tray(0, 0, true, "PLA", "", "", null)))
+        assertEquals(-32601, client.startPrint("cube.gcode", false, false, 0, mapOf(0 to tray(0))))
         assertEquals(starts, sent("printer.print.start").size)
     }
 
@@ -615,5 +633,94 @@ class MoonrakerClientTest {
         drop()
         onMain { client.reconnect() }
         waitFor("the estimate") { client.status.value!!.print.totalS == 900 }
+    }
+
+    private fun console(line: String) = notify("notify_gcode_response", line)
+    private fun state(name: String) = update("""{"print_stats":{"state":"$name","filename":"cube.gcode"}}""")
+
+    @Test
+    fun aPauseIsExplainedByWhatTheConsoleSaidAroundIt() {
+        connect()
+        state("printing")
+        console("!! Old trouble")
+        settle()
+        clock += 60_000
+        // By hand: an error from a minute ago has nothing to do with it.
+        state("paused")
+        settle()
+        assertNull(client.pauseReason.value)
+        assertEquals(0, sent("server.gcode_store").size) // seen to happen: no need to look back
+        // A runout that unloads first is named after the pause.
+        console("!! Runout triggered for lane CANVAS_2 and runout lane is not setup to switch to another lane.\nPlease load")
+        console("// just talk")
+        clock += 1
+        console("!! Runout triggered for lane CANVAS_2 again")
+        settle()
+        assertEquals(PauseReason(R.string.reason_tray_empty, "A2"), client.pauseReason.value)
+        state("printing")
+        settle()
+        assertNull(client.pauseReason.value)
+
+        clock += 60_000
+        repeat(25) { console("!! Error $it") } // only the last few are kept
+        console("echo: Filament tangle detected!")
+        clock += 2_000
+        state("paused")
+        settle()
+        assertEquals(PauseReason(R.string.reason_tangle), client.pauseReason.value)
+    }
+
+    @Test
+    fun aPrintFoundPausedIsExplainedByTheConsolesHistory() {
+        answers["server.gcode_store"] = {
+            JSONObject("""{"gcode_store":[{"message":"echo: Front cover has fallen off!","time":1.5,"type":"response"}]}""")
+        }
+        val subscribed = { stats: String -> JSONObject("""{"status":{"print_stats":{"filename":"cube.gcode","state":"$stats"},"webhooks":{"state":"ready"}}}""") }
+        answers["printer.objects.subscribe"] = { subscribed("paused") }
+        connect()
+        waitFor("the reason") { client.pauseReason.value == PauseReason(R.string.reason_cover) }
+        assertEquals(300, sent("server.gcode_store").single().getInt("count"))
+        onMain { client.shutdown() }
+        assertNull(client.pauseReason.value)
+    }
+
+    @Test
+    fun anAnswerAboutThePauseThatComesAfterTheResumeIsDropped() {
+        answers["server.gcode_store"] = { null } // answered by hand below
+        answers["printer.objects.subscribe"] = {
+            JSONObject("""{"status":{"print_stats":{"filename":"cube.gcode","state":"paused"},"webhooks":{"state":"ready"}}}""")
+        }
+        newClient(timeoutMs = 5_000)
+        connect()
+        waitFor("the question") { sent("server.gcode_store").isNotEmpty() }
+        state("printing")
+        settle()
+        val id = received.first { it.getString("method") == "server.gcode_store" }.getInt("id")
+        sockets.last().send("""{"jsonrpc":"2.0","id":$id,"result":{"gcode_store":[{"message":"echo: Front cover has fallen off!","time":1.5,"type":"response"}]}}""")
+        settle()
+        assertNull(client.pauseReason.value)
+    }
+
+    @Test
+    fun anObjectOfTheRunningJobCanBeSkippedOnce() {
+        connect()
+        val objects = """{"objects":[{"name":"A.STL_ID_0_COPY_0"},{"name":"B C"},{"name":"X\\"\\nM112"}],"excluded_objects":["B C"],"current_object":null}"""
+            .replace("\\\\", "\\")
+        update("""{"exclude_object":$objects}""")
+        settle()
+        assertEquals(listOf("A.STL_ID_0_COPY_0", "B C", "X\"\nM112"), client.objects.value.map { it.name })
+        onMain { assertFalse(client.skipObject("A.STL_ID_0_COPY_0")) } // nothing is printing
+        state("printing")
+        settle()
+        onMain {
+            assertFalse(client.skipObject("B C")) // already skipped
+            assertFalse(client.skipObject("unknown"))
+            assertFalse(client.skipObject("X\"\nM112")) // would run as a command of its own
+            assertTrue(client.skipObject("A.STL_ID_0_COPY_0"))
+        }
+        waitFor("the command") { scripts().isNotEmpty() }
+        assertEquals(listOf("EXCLUDE_OBJECT NAME=\"A.STL_ID_0_COPY_0\""), scripts())
+        onMain { client.shutdown() }
+        assertEquals(emptyList<PrintObject>(), client.objects.value)
     }
 }

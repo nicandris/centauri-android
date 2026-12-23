@@ -206,4 +206,62 @@ class LibraryTextTest {
         assertEquals(R.string.demo_no_video, playVideo(activity, DEMO_TIMELAPSE_URL))
         assertNull(shadowOf(activity).nextStartedActivity)
     }
+
+    private fun filament(tool: Int, type: String, color: Int?, grams: Double = 10.0) = FileFilament(tool, type, color, grams)
+    private fun tray(id: Int, type: String, color: Int?, grams: Double? = null) = Tray(0, id, true, type, "", "", color, listOf(id), grams)
+
+    @Test
+    fun eachFilamentGetsTheTrayThatFitsItBest() {
+        val red = tray(0, "PLA", 0xEE1111)
+        val white = tray(1, "PLA+", 0xFFFFFF)
+        val redPetg = tray(2, "PETG", 0xFF0000)
+        val unknown = tray(3, "", null)
+        val loaded = listOf(red, white, redPetg, unknown)
+        // Material before color, then the nearest color, whatever tray number the slicer had in mind.
+        assertEquals(
+            mapOf(0 to white, 1 to red, 3 to redPetg),
+            suggestTrays(listOf(filament(0, "PLA", 0xF0F0F0), filament(1, "PLA", 0xFF0000), filament(3, "PETG", 0x000000)), loaded),
+        )
+        // Nothing to tell them apart: where the printer has it already.
+        assertEquals(mapOf(1 to white), suggestTrays(listOf(filament(1, "", null)), listOf(red, white)))
+        assertEquals(emptyMap<Int, Tray>(), suggestTrays(listOf(filament(0, "PLA", null), filament(1, "PLA", null)), listOf(red)))
+        assertEquals(emptyMap<Int, Tray>(), suggestTrays(emptyList(), loaded))
+    }
+
+    @Test
+    fun pickingATrayInUseSwapsTheTwo() {
+        val (a, b, c) = List(3) { tray(it, "PLA", null) }
+        assertEquals(mapOf(0 to b, 1 to a), pickTray(mapOf(0 to a, 1 to b), 0, b))
+        assertEquals(mapOf(0 to c, 1 to b), pickTray(mapOf(0 to a, 1 to b), 0, c))
+        assertEquals(mapOf(0 to a, 1 to b), pickTray(mapOf(0 to a, 1 to b), 0, a))
+        assertEquals(mapOf(0 to a), pickTray(emptyMap(), 0, a))
+    }
+
+    @Test
+    fun warningsBeforePrintingFromTheTrays() {
+        val petg = filament(0, "PETG", null, 42.4)
+        fun lines(f: List<FileFilament>, trays: Map<Int, Tray>, loaded: Int = 4) = trayWarnings(app.resources, f, trays, loaded)
+        assertEquals(emptyList<String>(), lines(listOf(petg), mapOf(0 to tray(1, "petg", null, 500.0))))
+        assertEquals(emptyList<String>(), lines(listOf(petg), emptyMap()))
+        assertEquals(
+            listOf("Tray A2 holds PLA, but the file is sliced for PETG.", "Tray A2 has about 30 g left; this needs 42 g."),
+            lines(listOf(petg), mapOf(0 to tray(1, "PLA", null, 30.0))),
+        )
+        assertEquals(listOf("Filaments in this file: 2. Loaded trays: 1."), lines(listOf(petg, filament(1, "PLA", null)), emptyMap(), 1))
+    }
+
+    @Test
+    fun objectsAreNamedAndSkippableWhileAnotherIsLeft() {
+        assertEquals("CUBE", objectTitle("CUBE.STL_ID_0_COPY_1"))
+        assertEquals("DOOR CLOSER V2", objectTitle("DOOR_CLOSER_V2_ID_3_COPY_0"))
+        assertEquals("_ID_0_COPY_0", objectTitle("_ID_0_COPY_0"))
+        fun o(skipped: Boolean) = PrintObject("a", skipped, false, emptyList())
+        assertTrue(canSkipObjects(listOf(o(false), o(true), o(false))))
+        assertFalse(canSkipObjects(listOf(o(false), o(true))))
+        // Stock firmware can't, and has no console to explain a pause.
+        val demo = DemoPrinter(kotlinx.coroutines.MainScope())
+        assertFalse(demo.skipObject("a"))
+        assertNull(demo.pauseReason.value)
+        assertEquals(emptyList<PrintObject>(), demo.objects.value)
+    }
 }

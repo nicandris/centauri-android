@@ -517,4 +517,18 @@
     <string name="moonraker_off_title">Απενεργοποίηση υποστήριξης Klipper;</string>
     <string name="moonraker_off_body">Θα αποσυνδεθείτε από αυτόν τον εκτυπωτή και οι ειδοποιήσεις του θα σταματήσουν, ακόμα και για εκτύπωση που βρίσκεται σε εξέλιξη. Για να επιστρέψετε, ανοίξτε το demo και ενεργοποιήστε το ξανά στις Ρυθμίσεις.</string>
     <string name="moonraker_disable">Απενεργοποίηση</string>
+    <!-- COSMOS: pause reasons, a tray per filament, skipping an object -->
+    <string name="reason_tangle">Το νήμα μπλέχτηκε στο καρούλι</string>
+    <string name="reason_cover">Το μπροστινό κάλυμμα της κεφαλής έφυγε</string>
+    <string name="err_tray_map">το Canvas δεν δέχτηκε την επιλογή θήκης, οπότε δεν ξεκίνησε τίποτα</string>
+    <string name="filament_number">Νήμα %1$d</string>
+    <string name="trays_too_few">Νήματα σε αυτό το αρχείο: %1$d. Φορτωμένες θήκες: %2$d.</string>
+    <string name="tray_wrong_material">Η θήκη %1$s έχει %2$s, αλλά το αρχείο προετοιμάστηκε για %3$s.</string>
+    <string name="tray_too_little">Η θήκη %1$s έχει περίπου %2$.0f g ακόμα· χρειάζονται %3$.0f g.</string>
+    <string name="skip_object">Παράλειψη αντικειμένου</string>
+    <string name="skip_object_title">Παράλειψη αντικειμένου %1$d (%2$s);</string>
+    <string name="skip_object_body">Ο εκτυπωτής το αφήνει ημιτελές και συνεχίζει με τα υπόλοιπα. Δεν αναιρείται.</string>
+    <string name="skip_object_confirm">Παράλειψη</string>
+    <string name="object_skipped">παραλείφθηκε</string>
+    <string name="object_printing">εκτυπώνεται τώρα</string>
 </resources>

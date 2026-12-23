@@ -8,6 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -19,6 +21,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.Image
@@ -536,11 +539,17 @@ private class StartPrint(val file: PrinterFile, plate: Int, val remembered: Star
     var plate by mutableIntStateOf(plate)
     /** The Canvas tray to feed from; null lets the printer choose. */
     var tray by mutableStateOf<Tray?>(null)
+    /** The Canvas tray for each tool, when the printer lists the file's filaments; empty lets the printer choose. */
+    var trays by mutableStateOf<Map<Int, Tray>>(emptyMap())
     /** The user picked a tray, so the filament match no longer picks one for them. */
     var trayTouched by mutableStateOf(false)
     /** The options are open; with remembered choices they start folded into a summary line. */
     var editing by mutableStateOf(remembered == null)
     var sending by mutableStateOf(false)
+
+    val filaments get() = info?.filaments.orEmpty()
+    /** What Start sends: a tray per filament, or one for T0 when the file's filaments aren't known. */
+    val feeds get() = if (filaments.isNotEmpty()) trays else tray?.let { mapOf(0 to it) }.orEmpty()
 }
 
 @Composable
@@ -567,7 +576,7 @@ private fun rememberStart(c: PrinterLink, form: StartPrint, onStarted: () -> Uni
         form.sending = true
         Hub.scope.launch {
             val msg = try {
-                val ack = c.startPrint(form.file.path, form.autoLevel, form.timelapse, form.plate, form.tray)
+                val ack = c.startPrint(form.file.path, form.autoLevel, form.timelapse, form.plate, form.feeds)
                 startRefusal(res, ack)
             } catch (e: CancellationException) {
                 throw e
@@ -635,6 +644,8 @@ private fun StartPrintBody(
     val busy = st != null && !st.idle
     val loaded = loadedTrays(c)
     val filament = jobName(form.file.path).filament
+    val warned = if (form.filaments.isEmpty()) trayMismatch(filament, loaded)
+        else loaded.isNotEmpty() && trayWarnings(LocalResources.current, form.filaments, form.trays, loaded.size).isNotEmpty()
     Column(
         scrollArea.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -649,7 +660,7 @@ private fun StartPrintBody(
         onClick = start, enabled = blockerFor(st) == null && !form.sending,
         modifier = Modifier.fillMaxWidth().padding(24.dp, 16.dp).heightIn(min = 48.dp),
     ) {
-        Text(stringResource(if (trayMismatch(filament, loaded)) R.string.start_anyway else R.string.start))
+        Text(stringResource(if (warned) R.string.start_anyway else R.string.start))
     }
 }
 
@@ -673,7 +684,7 @@ private fun StartOptions(form: StartPrint, loaded: List<Tray>, filament: String?
         )
         TextButton(onClick = { form.editing = true }) { Text(stringResource(R.string.start_options_edit)) }
     }
-    TrayPicker(form, loaded, filament)
+    if (form.filaments.isEmpty()) TrayPicker(form, loaded, filament) else FilamentTrays(form, loaded)
     if (options && form.editing) {
         CheckRow(R.string.auto_level, form.autoLevel) { form.autoLevel = it }
         CheckRow(R.string.timelapse, form.timelapse) { form.timelapse = it }
@@ -767,6 +778,52 @@ private fun TrayPicker(form: StartPrint, loaded: List<Tray>, filament: String?) 
         }
     }
     Text(stringResource(R.string.tray_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** A tray for each filament of the file, matched by material and color until the user picks. Hidden without a Canvas. */
+@Composable
+private fun FilamentTrays(form: StartPrint, loaded: List<Tray>) {
+    val filaments = form.filaments
+    LaunchedEffect(loaded, filaments) {
+        // A picked tray is kept by slot; one that emptied meanwhile starts the matching over.
+        val kept = form.trays.mapNotNull { (tool, t) -> loaded.firstOrNull(t::sameSlot)?.let { tool to it } }.toMap()
+        form.trays = if (form.trayTouched && kept.size == filaments.size) kept else suggestTrays(filaments, loaded)
+    }
+    if (loaded.isEmpty()) return
+    FilamentTrayRows(filaments, form.trays, loaded) { tool, t -> form.trays = pickTray(form.trays, tool, t); form.trayTouched = true }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FilamentTrayRows(filaments: List<FileFilament>, trays: Map<Int, Tray>, loaded: List<Tray>, onPick: (Int, Tray) -> Unit) {
+    val res = LocalResources.current
+    Text(stringResource(R.string.filament_source), style = MaterialTheme.typography.labelLarge)
+    val warnings = trayWarnings(res, filaments, trays, loaded.size)
+    if (warnings.isNotEmpty()) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+        Text(warnings.joinToString("\n"), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+    }
+    // Too few trays: nothing to choose, the printer's own mapping stands.
+    if (filaments.size <= loaded.size) filaments.forEach { f ->
+        // Slicers number filaments from 1.
+        val name = listOfNotNull(
+            stringResource(R.string.filament_number, f.tool + 1), f.type.ifEmpty { null }, stringResource(R.string.grams, f.grams).takeIf { f.grams >= 0.5 },
+        ).joinToString(" · ")
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Swatch(f.color, 20)
+                Text(name, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                loaded.forEach { t ->
+                    val spoken = listOf(name, trayDescription(t, false)).joinToString(", ")
+                    FilterChip(
+                        t.sameSlot(trays[f.tool]), { onPick(f.tool, t) }, { Text(listOf(t.label, t.type).filter { it.isNotEmpty() }.joinToString(" ")) },
+                        Modifier.semantics { contentDescription = spoken }, leadingIcon = { TraySwatch(t, false, 18) },
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** One tap target per option, read by TalkBack as a radio button. */

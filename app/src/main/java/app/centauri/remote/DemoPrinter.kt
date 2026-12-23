@@ -279,9 +279,10 @@ class DemoPrinter(private val scope: CoroutineScope) : PrinterLink {
         job?.takeIf { it.path == taskId }?.let { demoHistory(it, 0, completed = false, layerAt(it), elapsed.toLong(), reason) }
             ?: history.firstOrNull { it.taskId == taskId }
 
-    override suspend fun startPrint(path: String, autoLevel: Boolean, timelapse: Boolean, plate: Int, tray: Tray?): Int {
+    override suspend fun startPrint(path: String, autoLevel: Boolean, timelapse: Boolean, plate: Int, trays: Map<Int, Tray>): Int {
+        val tray = trays[0]
         if (_status.value?.idle != true) return 1
-        if (tray != null && trays.none { it == tray && it.loaded }) return 1
+        if (tray != null && this.trays.none { it == tray && it.loaded }) return 1
         job = files.firstOrNull { "/local/${it.path}" == path } ?: return 1 // deleted meanwhile
         tray?.let { activeTray = it.trayId }
         elapsed = 0

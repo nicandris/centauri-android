@@ -8,6 +8,7 @@ import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
 import org.json.JSONObject
+import kotlin.math.abs
 
 // What Files, the start form and History work out and say, kept out of the composables so it can be unit-tested.
 
@@ -122,6 +123,65 @@ fun matchingTray(filament: String?, loaded: List<Tray>): Tray? {
 
 /** The file names a filament ([filament]) that none of the [loaded] trays holds. */
 fun trayMismatch(filament: String?, loaded: List<Tray>) = filament != null && loaded.isNotEmpty() && matchingTray(filament, loaded) == null
+
+/** How far apart two colors look, 0 to 765; a color one side doesn't know counts as middling. */
+private fun colorGap(a: Int?, b: Int?): Int {
+    if (a == null || b == null) return 200
+    // ponytail: plain RGB distance, a perceptual one (CIEDE2000) if near shades get picked wrong
+    return listOf(16, 8, 0).sumOf { abs((a shr it and 0xFF) - (b shr it and 0xFF)) }
+}
+
+/** Whether [tray] holds another material than the file wants. Unknown on either side isn't a mismatch; PLA+ prints as PLA. */
+fun wrongMaterial(f: FileFilament, tray: Tray): Boolean {
+    fun base(s: String) = s.trim().uppercase().removeSuffix("+")
+    return f.type.isNotBlank() && tray.type.isNotBlank() && base(f.type) != base(tray.type)
+}
+
+/**
+ * The tray for each tool of a file: the right material first, then the nearest colors, then where the printer has the
+ * tool now. Every tool gets a tray of its own; empty when there are fewer [loaded] trays than [filaments].
+ */
+fun suggestTrays(filaments: List<FileFilament>, loaded: List<Tray>): Map<Int, Tray> {
+    if (filaments.size > loaded.size) return emptyMap()
+    fun material(f: FileFilament, t: Tray) = when {
+        wrongMaterial(f, t) -> 100_000
+        t.type.isBlank() -> 10_000 // could be anything
+        else -> 0
+    }
+    fun cost(f: FileFilament, t: Tray) = material(f, t) + colorGap(f.color, t.color) * 2 + (if (f.tool in t.tools) 0 else 1)
+    // A Canvas has four trays: at most 24 ways.
+    fun best(i: Int, free: List<Tray>): Pair<Int, List<Tray>> =
+        if (i == filaments.size) 0 to emptyList()
+        else free.map { t -> best(i + 1, free - t).let { (c, rest) -> c + cost(filaments[i], t) to listOf(t) + rest } }.minBy { it.first }
+    return filaments.map { it.tool }.zip(best(0, loaded).second).toMap()
+}
+
+/** [trays] with [tool] on [tray]; a tool that had that tray takes the one this gives up, as each needs its own. */
+fun pickTray(trays: Map<Int, Tray>, tool: Int, tray: Tray): Map<Int, Tray> {
+    val old = trays[tool]
+    val other = trays.entries.firstOrNull { it.key != tool && it.value.sameSlot(tray) }?.key
+    return trays + listOfNotNull(tool to tray, if (other != null && old != null) other to old else null)
+}
+
+/** What to know before printing [filaments] from [trays], a line each; empty when nothing looks wrong. */
+fun trayWarnings(res: Resources, filaments: List<FileFilament>, trays: Map<Int, Tray>, loaded: Int): List<String> =
+    if (filaments.size > loaded) listOf(res.getString(R.string.trays_too_few, filaments.size, loaded))
+    else filaments.flatMap { f ->
+        val t = trays[f.tool] ?: return@flatMap emptyList()
+        listOfNotNull(
+            res.getString(R.string.tray_wrong_material, t.label, t.type, f.type).takeIf { wrongMaterial(f, t) },
+            t.grams?.takeIf { it < f.grams }?.let { res.getString(R.string.tray_too_little, t.label, it, f.grams) },
+        )
+    }
+
+/** Orca's and Prusa's endings on an object's label ("CUBE.STL_ID_0_COPY_1"). */
+private val COPY = Regex("""(\.(STL|3MF|STEP|STP|OBJ))?(_ID_\d+)?(_COPY_\d+)?$""", RegexOption.IGNORE_CASE)
+
+/** An object's label as people named it: "CUBE.STL_ID_0_COPY_1" is "CUBE"; the plate and its number tell copies apart. */
+fun objectTitle(name: String): String = name.replaceFirst(COPY, "").replace('_', ' ').trim().ifEmpty { name }
+
+/** Whether there is an object to skip: the last one left is what Stop is for. */
+fun canSkipObjects(objects: List<PrintObject>) = objects.count { !it.skipped } > 1
 
 /** The start form's last choices, remembered per printer. */
 data class StartChoices(val plate: Int, val autoLevel: Boolean, val timelapse: Boolean) {

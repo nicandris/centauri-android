@@ -371,13 +371,13 @@ class SdcpClient(
     private fun onPrinter(url: String) = url.takeIf { it.toHttpUrlOrNull()?.host == printer.ip }.orEmpty()
 
     /** Same payload as the web UI's start dialog, plus Elegoo's slot_map for a chosen tray. Returns the printer's Ack. */
-    override suspend fun startPrint(path: String, autoLevel: Boolean, timelapse: Boolean, plate: Int, tray: Tray?): Int =
+    override suspend fun startPrint(path: String, autoLevel: Boolean, timelapse: Boolean, plate: Int, trays: Map<Int, Tray>): Int =
         request(CMD_START, JSONObject()
             .put("Filename", path).put("StartLayer", 0)
             .put("Calibration_switch", if (autoLevel) 1 else 0)
             .put("PrintPlatformType", plate)
             .put("Tlp_Switch", if (timelapse) 1 else 0)
-            .put("slot_map", slotMap(tray))).optInt("Ack", -1)
+            .put("slot_map", slotMap(trays[0]))).optInt("Ack", -1)
 
     override fun pause() = send(CMD_PAUSE)
     override fun resume() = send(CMD_RESUME)
