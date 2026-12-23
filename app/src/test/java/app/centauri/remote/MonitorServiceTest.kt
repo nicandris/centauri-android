@@ -102,6 +102,35 @@ class MonitorServiceTest {
     }
 
     @Test
+    fun aPauseThatTurnsIntoAStopIsNotAlertedAsPaused() {
+        Hub.setNotice(Notice.STOPPED, false) // on, the stop's own alert would replace it
+        Hub.startDemo()
+        val demo = Hub.client.value!!
+        val service = startService()
+        demo.pause()
+        looper.idleFor(Duration.ofSeconds(5))
+        demo.stopPrint()
+        looper.idleFor(Duration.ofSeconds(20))
+        assertNull(nm.getNotification(2))
+        service.destroy()
+    }
+
+    @Test
+    fun aPauseThatGoesOnToUnloadFilamentIsStillAlerted() {
+        val running = job(layer = 5, elapsed = 300)
+        val status = MutableStateFlow<Status?>(running)
+        use(FakeLink(DemoPrinter(Hub.scope), status))
+        val service = startService()
+        for (code in listOf(PrintState.PAUSED, 24, 26)) { // paused, unloading, unload paused
+            status.value = running.copy(print = running.print.copy(status = code))
+            looper.idleFor(Duration.ofSeconds(3))
+        }
+        looper.idleFor(Duration.ofSeconds(15))
+        assertEquals("Print paused", nm.getNotification(2)?.title())
+        service.destroy()
+    }
+
+    @Test
     fun theLastFinishFrameGoesOnceTheNextJobRuns() {
         Hub.finishFrame.value = "old" to Bitmap.createBitmap(2, 2, Bitmap.Config.RGB_565)
         Hub.startDemo()

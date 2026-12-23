@@ -101,8 +101,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -413,28 +416,32 @@ private fun BoxScope.CameraFrame(
     var failures by remember(url) { mutableIntStateOf(0) }
     // The frame on screen is kept through a dropped stream; this marks it as no longer live.
     var stale by remember(url) { mutableStateOf(false) }
-    val frame by produceState<Bitmap?>(null, url, paused) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val frame by produceState<Bitmap?>(null, url, paused, lifecycle) {
         val u = url ?: return@produceState
         if (paused) return@produceState // keep showing the last frame
-        // The stream drops whenever the printer toggles video; keep reconnecting while visible.
-        var wait = 1_000L
-        try {
-            while (true) {
-                try {
-                    mjpegFrames(http, u).collect { value = it; onFrame(it); Hub.liveFrame = it; wait = 1_000L; failures = 0; stale = false }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // dropped stream or unusable URL from the printer: back off and retry
-                    failures++
-                    stale = true
+        // Effects outlive a stopped activity: without this the stream (and its retries) would run in the background.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // The stream drops whenever the printer toggles video; keep reconnecting while visible.
+            var wait = 1_000L
+            try {
+                while (true) {
+                    try {
+                        mjpegFrames(http, u).collect { value = it; onFrame(it); Hub.liveFrame = it; wait = 1_000L; failures = 0; stale = false }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // dropped stream or unusable URL from the printer: back off and retry
+                        failures++
+                        stale = true
+                    }
+                    Hub.liveFrame = null
+                    delay(wait)
+                    wait = (wait * 2).coerceAtMost(10_000L)
                 }
-                Hub.liveFrame = null
-                delay(wait)
-                wait = (wait * 2).coerceAtMost(10_000L)
+            } finally {
+                Hub.liveFrame = null // paused, hidden or gone: the monitor opens its own stream again
             }
-        } finally {
-            Hub.liveFrame = null // paused or gone: the monitor opens its own stream again
         }
     }
     val f = frame

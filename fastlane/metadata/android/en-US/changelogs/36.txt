@@ -1,0 +1,3 @@
+- Home and jog are no longer sent once a print has started (from a dialog left open)
+- The camera stream stops while the app is in the background, saving battery
+- No "Print paused" alert for a print you stopped right after pausing it

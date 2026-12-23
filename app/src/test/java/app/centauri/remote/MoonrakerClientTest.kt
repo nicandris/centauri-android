@@ -406,6 +406,15 @@ class MoonrakerClientTest {
     }
 
     @Test
+    fun theHeadIsNotHomedOrMovedUnderARunningPrint() {
+        connect()
+        update("""{"print_stats":{"state":"printing","filename":"cube.gcode"}}""")
+        waitFor("the status") { client.status.value?.idle == false }
+        // Klipper would run a G28 or a move in the middle of the job.
+        onMain { assertFalse(client.home("XYZ") || client.jog("Z", -10.0)) }
+    }
+
+    @Test
     fun commandsSendTheirMethodOrGcode() {
         connect()
         onMain {
