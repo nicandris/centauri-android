@@ -296,7 +296,11 @@ class PrintMonitorService : Service() {
                 // details), arrive later and fill in the alert without buzzing again. A newer alert replaces them.
                 lookup?.cancel()
                 lookup = launch {
-                    if (title == R.string.alert_paused) delay(PAUSE_SETTLE_MS)
+                    if (title == R.string.alert_paused) {
+                        delay(PAUSE_SETTLE_MS)
+                        // Stopped meanwhile with that alert switched off: nothing replaced this one.
+                        if (c.status.value?.print?.status != PrintState.PAUSED) return@launch
+                    }
                     post(false)
                     launch {
                         val lit = title != R.string.alert_stopped

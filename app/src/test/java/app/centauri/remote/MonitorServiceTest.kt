@@ -102,6 +102,20 @@ class MonitorServiceTest {
     }
 
     @Test
+    fun aPauseThatTurnsIntoAStopIsNotAlertedAsPaused() {
+        Hub.setNotice(Notice.STOPPED, false) // on, the stop's own alert would replace it
+        Hub.startDemo()
+        val demo = Hub.client.value!!
+        val service = startService()
+        demo.pause()
+        looper.idleFor(Duration.ofSeconds(5))
+        demo.stopPrint()
+        looper.idleFor(Duration.ofSeconds(20))
+        assertNull(nm.getNotification(2))
+        service.destroy()
+    }
+
+    @Test
     fun theLastFinishFrameGoesOnceTheNextJobRuns() {
         Hub.finishFrame.value = "old" to Bitmap.createBitmap(2, 2, Bitmap.Config.RGB_565)
         Hub.startDemo()
