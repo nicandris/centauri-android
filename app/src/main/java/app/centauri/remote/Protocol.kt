@@ -98,7 +98,12 @@ data class PrinterFile(val path: String, val sizeBytes: Long, val created: Long)
 data class FileInfo(
     val thumbnail: String, val estS: Int, val estGrams: Double, val layers: Int,
     @DrawableRes val thumbnailRes: Int? = null,
+    /** The filaments the file uses, when the printer can tell (Moonraker reads them from the slicer's settings). */
+    val filaments: List<FileFilament> = emptyList(),
 )
+
+/** A filament a file uses, by the [tool] (0 for T0) that calls it. "", null and 0.0 stand for what the slicer left out. */
+data class FileFilament(val tool: Int, val type: String, val color: Int?, val grams: Double)
 
 data class HistoryEntry(
     val taskId: String, val path: String, val thumbnail: String,
@@ -227,6 +232,10 @@ fun parseHistory(data: JSONObject): List<HistoryEntry> =
 data class Tray(
     val canvasId: Int, val trayId: Int, val loaded: Boolean,
     val type: String, val name: String, val brand: String, val color: Int?,
+    /** The tools (0 for T0) the printer feeds from this tray; only COSMOS tells. */
+    val tools: List<Int> = emptyList(),
+    /** Filament left on the spool, when the printer keeps count (COSMOS). */
+    val grams: Double? = null,
 ) {
     /** The printer's own label: A1–A4 for the first unit, B1–B4 for a second. */
     val label get() = "${'A' + canvasId}${trayId + 1}"

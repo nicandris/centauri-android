@@ -33,6 +33,10 @@ interface PrinterLink {
     val thumbnail: StateFlow<Bitmap?>
     /** The attached Canvas's trays; null when there's no Canvas (or it hasn't answered yet). */
     val canvas: StateFlow<Canvas?>
+    /** Why the print is paused, when the printer says so itself (COSMOS's console); null otherwise. */
+    val pauseReason: StateFlow<PauseReason?> get() = NO_PAUSE_REASON
+    /** The objects of the running job that can be skipped one by one; empty when the printer or the file can't. */
+    val objects: StateFlow<List<PrintObject>> get() = NO_OBJECTS
     /** The printer's last attributes report (firmware, MAC…), for [printerDetails]; null until it answers. */
     val attributes: StateFlow<org.json.JSONObject?> get() = NO_ATTRIBUTES
     /** The printer's own clock (epoch seconds) as of its last message; null until it sends one. */
@@ -65,8 +69,8 @@ interface PrinterLink {
     suspend fun history(cached: Boolean = false): List<HistoryEntry>
     /** One job's history entry (for its error reason); null when the printer doesn't know it. */
     suspend fun taskDetails(taskId: String): HistoryEntry?
-    /** Returns the printer's Ack; 0 means started. [tray] feeds the file from that Canvas tray; null lets the printer pick. */
-    suspend fun startPrint(path: String, autoLevel: Boolean, timelapse: Boolean, plate: Int, tray: Tray? = null): Int
+    /** Returns the printer's Ack; 0 means started. [trays] feeds each of the file's tools (0 for T0) from that Canvas tray; empty lets the printer pick. */
+    suspend fun startPrint(path: String, autoLevel: Boolean, timelapse: Boolean, plate: Int, trays: Map<Int, Tray> = emptyMap()): Int
 
     // Commands return false when they couldn't be sent (no connection).
     fun pause(): Boolean
@@ -82,12 +86,16 @@ interface PrinterLink {
     fun jog(axis: String, mm: Double): Boolean
     fun skipPreheat(): Boolean
     fun stopFeed(): Boolean
+    /** Leaves out the rest of one of [objects], by name; the others go on. */
+    fun skipObject(name: String): Boolean = false
     /** Ref-counted request for the camera stream. */
     fun video(enable: Boolean)
 }
 
 private val ALL_FEATURES = Feature.entries.toSet()
 private val NO_VIDEO_PROBLEM: StateFlow<Int?> = MutableStateFlow<Int?>(null).asStateFlow()
+private val NO_PAUSE_REASON: StateFlow<PauseReason?> = MutableStateFlow<PauseReason?>(null).asStateFlow()
+private val NO_OBJECTS: StateFlow<List<PrintObject>> = MutableStateFlow(emptyList<PrintObject>()).asStateFlow()
 private val NO_ATTRIBUTES: StateFlow<org.json.JSONObject?> = MutableStateFlow<org.json.JSONObject?>(null).asStateFlow()
 private val NO_CLOCK: StateFlow<Long?> = MutableStateFlow<Long?>(null).asStateFlow()
 

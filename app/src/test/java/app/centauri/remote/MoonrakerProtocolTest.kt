@@ -108,14 +108,14 @@ class MoonrakerProtocolTest {
     @Test
     fun canvasLanesBecomeTrays() {
         val s = JSONObject(
-            """{"AFC_canvas_lane CANVAS_1":{"name":"CANVAS_1","lane":1,"map":"T0","prep":true,"load":true,"tool_loaded":false,"material":"PLA","color":"#FF8800"},
+            """{"AFC_canvas_lane CANVAS_1":{"name":"CANVAS_1","lane":1,"map":["T0","T5"],"weight":812.4,"prep":true,"load":true,"tool_loaded":false,"material":"PLA","color":"#FF8800"},
                 "AFC_canvas_lane CANVAS_2":{"name":"CANVAS_2","lane":2,"map":"T1","prep":true,"load":false,"tool_loaded":true,"material":"PETG","color":"00ff00"},
-                "AFC_canvas_lane CANVAS_4":{"name":"CANVAS_4","lane":4,"map":"T3","prep":false,"load":false,"tool_loaded":false,"material":null,"color":""}}""",
+                "AFC_canvas_lane CANVAS_4":{"name":"CANVAS_4","lane":4,"map":["NONE"],"weight":0,"prep":false,"load":false,"tool_loaded":false,"material":null,"color":""}}""",
         )
         val canvas = parseLanes(s)!!
         assertEquals(
             listOf(
-                Tray(0, 0, true, "PLA", "", "", 0xFF8800), Tray(0, 1, true, "PETG", "", "", 0x00FF00), Tray(0, 3, false, "", "", "", null),
+                Tray(0, 0, true, "PLA", "", "", 0xFF8800, listOf(0, 5), 812.4), Tray(0, 1, true, "PETG", "", "", 0x00FF00, listOf(1)), Tray(0, 3, false, "", "", "", null),
             ),
             canvas.trays,
         )
@@ -178,7 +178,8 @@ class MoonrakerProtocolTest {
         assertEquals(FileInfo(".thumbs/a-48x48.png", 5400, 12.5, 120), parseMetadata("a.gcode", sliced))
         // The virtual printer's PrusaSlicer file: weights per filament, no total.
         val prusa = JSONObject("""{"slicer":"PrusaSlicer","layer_count":3,"estimated_time":15,"filament_weights":[1.23,0.5]}""")
-        assertEquals(FileInfo("", 15, 1.73, 3), parseMetadata("cube.gcode", prusa))
+        val used = listOf(FileFilament(0, "", null, 1.23), FileFilament(1, "", null, 0.5))
+        assertEquals(FileInfo("", 15, 1.73, 3, filaments = used), parseMetadata("cube.gcode", prusa))
     }
 
     @Test
@@ -216,5 +217,78 @@ class MoonrakerProtocolTest {
         assertEquals(listOf("Klipper v0.13.0-1", "10.0.0.5", "fe:7a:93:2d:aa:1d"), listOf("FirmwareVersion", "MainboardIP", "MainboardMAC").map(a::getString))
         val empty = moonrakerAttributes("10.0.0.5", JSONObject(), JSONObject())
         assertEquals(listOf("", ""), listOf("FirmwareVersion", "MainboardMAC").map(empty::getString))
+    }
+
+    @Test
+    fun aFilesFilamentsComeFromItsMetadata() {
+        // Orca, as Moonraker 0.11 reads it: weights have zeros for unused filaments, several types come as JSON in a string.
+        val orca = JSONObject("""{"filament_type":"[\\"PLA\\", \\"PETG\\", \\"PLA\\"]","filament_colors":["#FF0000","#00FF00","#0000FF"],"filament_weights":[12.5,0.0,3.25]}"""
+            .replace("\\\\", "\\"))
+        val red = FileFilament(0, "PLA", 0xFF0000, 12.5)
+        assertEquals(listOf(red, FileFilament(2, "PLA", 0x0000FF, 3.25)), parseFilaments(orca))
+        assertEquals(listOf(red), parseFilaments(JSONObject("""{"filament_type":"PLA","filament_colors":["#FF0000"],"filament_weights":[12.5]}""")))
+        assertEquals(listOf(FileFilament(1, "", null, 0.0)), parseFilaments(JSONObject("""{"referenced_tools":[1]}""")))
+        assertEquals(listOf(FileFilament(0, "PETG", null, 0.0)), parseFilaments(JSONObject("""{"filament_type":"PETG"}""")))
+        assertEquals(emptyList<FileFilament>(), parseFilaments(JSONObject("""{"filament_type":["PLA","PETG"]}"""))) // which one?
+    }
+
+    @Test
+    fun consoleLinesThatExplainAPause() {
+        val tangle = PauseReason(R.string.reason_tangle)
+        assertEquals(tangle, pauseCause("echo: Filament tangle detected!"))
+        assertNull(pauseCause("echo: Filament tangle has been resolved"))
+        assertEquals(PauseReason(R.string.reason_cover), pauseCause("echo: Front cover has fallen off!"))
+        assertNull(pauseCause("echo: Front cover has been re-attached"))
+        val runout = " and runout lane is not setup to switch to another lane.\nPlease manually load next spool"
+        assertEquals(PauseReason(R.string.reason_tray_empty, "A3"), pauseCause("!! Runout triggered for lane CANVAS_3$runout"))
+        assertEquals(PauseReason(R.string.reason_runout), pauseCause("!! Minimum weight threshold reached for lane lane1$runout"))
+        assertEquals(
+            PauseReason(R.string.reason_jam),
+            pauseCause("!! Hub runout detected by hub sensor, but upstream sensors still detect filament.\nPossible filament break or jam at the hub."),
+        )
+        assertEquals(PauseReason(R.string.reason_runout), pauseCause("echo: Refill filament"))
+        assertEquals(PauseReason(R.string.reason_runout), pauseCause("echo: Paused for runout"))
+        assertNull(pauseCause("echo: Ran out of filament, using remaining filament in PTFE")) // still printing
+        assertEquals(PauseReason(null, "CANVAS_1 failed to load"), pauseCause("!! CANVAS_1 failed to load\nCheck the lane"))
+        assertNull(pauseCause("!! "))
+        assertNull(pauseCause("// Klipper state: Ready"))
+    }
+
+    @Test
+    fun aPauseTakesTheKnownCauseNearestToIt() {
+        val error = PauseReason(null, "Some error")
+        val cover = PauseReason(R.string.reason_cover)
+        val tangle = PauseReason(R.string.reason_tangle)
+        assertNull(pauseReason(emptyList(), 50_000))
+        assertEquals(error, pauseReason(listOf(HeardCause(49_000, error)), 50_000))
+        assertEquals(cover, pauseReason(listOf(HeardCause(48_000, cover), HeardCause(49_000, error)), 50_000))
+        assertNull(pauseReason(listOf(HeardCause(30_000, cover)), 50_000)) // long before
+        assertNull(pauseReason(listOf(HeardCause(51_000, error)), 50_000)) // an error while the user is at it
+        assertEquals(tangle, pauseReason(listOf(HeardCause(51_000, tangle), HeardCause(90_000, cover)), 50_000))
+    }
+
+    @Test
+    fun theConsolesHistoryExplainsOnlyThePauseSinceTheLastHeating() {
+        fun store(vararg lines: String) = JSONObject().put(
+            "gcode_store", JSONArray(lines.map { JSONObject().put("message", it).put("time", 1.5).put("type", if (it.startsWith("RESPOND")) "command" else "response") }),
+        )
+        val cover = "echo: Front cover has fallen off!"
+        assertEquals(PauseReason(R.string.reason_cover), storedPauseReason(store("B:60.0 /60.0 T0:220.0 /220.0", cover, "!! Something else")))
+        assertNull(storedPauseReason(store(cover, "ok B:60.0 /60.0 T0:180.2 /220.0", "// action")))
+        assertNull(storedPauseReason(store("!! Something else", "RESPOND MSG=\"Refill filament\"")))
+        assertNull(storedPauseReason(JSONObject()))
+    }
+
+    @Test
+    fun excludeObjectListsTheJobsObjects() {
+        val s = JSONObject(
+            """{"exclude_object":{"objects":[{"name":"A","center":[10,10],"polygon":[[5,5],[15,5.5],"x",[15,15]]},{"name":"B"}],
+                "excluded_objects":["B"],"current_object":"A"}}""",
+        )
+        assertEquals(
+            listOf(PrintObject("A", false, true, listOf(5f to 5f, 15f to 5.5f, 15f to 15f)), PrintObject("B", true, false, emptyList())),
+            parseObjects(s),
+        )
+        assertEquals(emptyList<PrintObject>(), parseObjects(JSONObject()))
     }
 }

@@ -134,8 +134,8 @@ class DemoPrinterTest {
         d.stopPrint()
         advanceTimeBy(1_600)
         val file = d.files().first().path
-        assertEquals(1, d.startPrint(file, false, false, 0, canvas.trays[3])) // empty tray
-        assertEquals(0, d.startPrint(file, false, false, 0, canvas.trays[2]))
+        assertEquals(1, d.startPrint(file, false, false, 0, mapOf(0 to canvas.trays[3]))) // empty tray
+        assertEquals(0, d.startPrint(file, false, false, 0, mapOf(0 to canvas.trays[2])))
         assertEquals(2, d.canvas.value!!.activeTray)
         d.stop()
         assertEquals(null, d.canvas.value)

@@ -72,8 +72,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -93,6 +96,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -525,6 +530,7 @@ private fun JobCard(
             }
         }
     }
+    val pauseReason by c.pauseReason.collectAsStateWithLifecycle()
     // Seconds to go; null while the printer has no estimate yet or has run past it.
     val left = remainingS(p)
     // Announced when the state changes (Printing → Paused → Complete), not on every percent.
@@ -596,11 +602,12 @@ private fun JobCard(
                         else stringResource(R.string.paused_at, p.layer, p.totalLayers, formatDuration(res, left)),
                         style = MaterialTheme.typography.headlineSmall,
                     )
-                    reason?.let { errorReasonLabel(res, it) }?.let {
+                    (reason?.let { errorReasonLabel(res, it) } ?: pauseReason?.text(res))?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary)
                     }
                     progress()
                     JobButtons(c, s, name.title, live, pending, send) { confirm = it }
+                    SkipObjects(c, live)
                 }
                 else -> {
                     printStep(s)?.let { StartSteps(it) }
@@ -620,6 +627,7 @@ private fun JobCard(
                     )
                     if (s == PrintState.PRINTING && left != null && left >= RELATIVE_ETA_S) FinishActions(name.title, left)
                     JobButtons(c, s, name.title, live, pending, send) { confirm = it }
+                    SkipObjects(c, live)
                     // The printer's own screen offers these during the matching step only.
                     if (Lab.PRINT_STEPS in labs) when (s) {
                         PrintState.PREHEATING -> if (Feature.SKIP_PREHEAT in c.features) OutlinedButton(onClick = { command(c.skipPreheat()) }, enabled = live) {
@@ -643,6 +651,80 @@ private fun JobCard(
     }
     reprint?.let { ReprintDialog(c, http, it, st.takeIf { live }) { reprint = null } }
     if (speedOpen) SpeedTargetDialog(c, st) { speedOpen = false }
+}
+
+/** Opens the job's objects, to give up on one that came loose and finish the rest. Hidden when there is no choice to make. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SkipObjects(c: PrinterLink, live: Boolean) {
+    val objects by c.objects.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    var asked by remember { mutableStateOf<String?>(null) }
+    if (!canSkipObjects(objects)) return
+    val command = rememberCommand()
+    TextButton(onClick = { open = true }, enabled = live) { Text(stringResource(R.string.skip_object)) }
+    if (open) ModalBottomSheet(onDismissRequest = { open = false }) {
+        ObjectList(objects, Modifier.verticalScroll(rememberScrollState())) { asked = it }
+    }
+    asked?.let { name ->
+        ConfirmDialog(
+            title = stringResource(R.string.skip_object_title, objects.indexOfFirst { it.name == name } + 1, objectTitle(name)),
+            body = stringResource(R.string.skip_object_body), confirm = stringResource(R.string.skip_object_confirm),
+            onConfirm = { command(c.skipObject(name)); open = false }, destructive = true,
+        ) { asked = null }
+    }
+}
+
+/** The plate seen from above with the objects numbered, and the same numbers as a list to pick from. */
+@Composable
+internal fun ObjectList(objects: List<PrintObject>, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.skip_object), style = MaterialTheme.typography.headlineSmall)
+        if (objects.any { it.outline.isNotEmpty() }) PlateMap(objects)
+        objects.forEachIndexed { i, o ->
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = !o.skipped, role = Role.Button) { onPick(o.name) }.heightIn(min = 48.dp).padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val faded = if (o.skipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                Text("${i + 1}", Modifier.width(32.dp), style = MaterialTheme.typography.titleMedium, color = faded)
+                Text(objectTitle(o.name), Modifier.weight(1f), color = faded, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val state = if (o.skipped) R.string.object_skipped else if (o.printing) R.string.object_printing else null
+                state?.let { Text(stringResource(it), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+    }
+}
+
+/** The Centauri Carbon's plate, mm. */
+private const val PLATE_MM = 256f
+
+/** The objects' outlines on the plate, its front edge at the bottom. The list below says the same to TalkBack. */
+@Composable
+private fun PlateMap(objects: List<PrintObject>) {
+    val measurer = rememberTextMeasurer()
+    val number = MaterialTheme.typography.titleMedium
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium).background(colors.surfaceVariant).drawBehind {
+            fun at(p: Pair<Float, Float>) = Offset(p.first / PLATE_MM * size.width, (1 - p.second / PLATE_MM) * size.height)
+            objects.forEachIndexed { i, o ->
+                if (o.outline.isEmpty()) return@forEachIndexed
+                val points = o.outline.map(::at)
+                val path = Path().apply { points.forEachIndexed { n, p -> if (n == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }; close() }
+                val (fill, ink) = when {
+                    o.skipped -> Color.Transparent to colors.onSurfaceVariant
+                    o.printing -> colors.primary to colors.onPrimary
+                    else -> colors.secondaryContainer to colors.onSecondaryContainer
+                }
+                drawPath(path, fill)
+                drawPath(path, colors.outline, style = Stroke(1.dp.toPx()))
+                val box = path.getBounds()
+                val text = measurer.measure("${i + 1}", number)
+                drawText(text, ink, box.center - Offset(text.size.width / 2f, text.size.height / 2f))
+            }
+        },
+    )
 }
 
 /** Large text (about 130 % and up): rows of side-by-side items wrap or stack instead of clipping. */
@@ -905,11 +987,15 @@ private fun TraySheet(t: Tray, active: Boolean, onWriteTag: (() -> Unit)?, onDis
 
 /** A tray's colour as a circle; empty trays are a hollow ring, the one in use gets a thick outline. */
 @Composable
-fun TraySwatch(t: Tray, active: Boolean, sizeDp: Int) {
+fun TraySwatch(t: Tray, active: Boolean, sizeDp: Int) = Swatch(t.color?.takeIf { t.loaded }, sizeDp, active)
+
+/** A filament's [color] (0xRRGGBB) as a circle; a hollow ring when it isn't known. */
+@Composable
+internal fun Swatch(color: Int?, sizeDp: Int, active: Boolean = false) {
     val ring = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
     Box(
         Modifier.size(sizeDp.dp).clip(CircleShape)
-            .background(t.color?.takeIf { t.loaded }?.let { Color(0xFF000000 or it.toLong()) } ?: Color.Transparent)
+            .background(color?.let { Color(0xFF000000 or it.toLong()) } ?: Color.Transparent)
             .border(if (active) 3.dp else 1.dp, ring, CircleShape),
     )
 }

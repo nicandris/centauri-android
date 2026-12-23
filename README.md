@@ -36,7 +36,9 @@ Screenshots are from the built-in demo mode, so you can try the app without a pr
 - **Labs**, off by default until tried on a real printer: skip preheating and stop filament feed,
   USB drive in Files, timelapses in History
 - **Klipper printers** (experimental, a switch in Settings): a Centauri Carbon running OpenCentauri COSMOS,
-  by its IP address; so far tested against a simulated Klipper printer only
+  by its IP address; so far tested against a simulated Klipper printer only. It adds why a print paused (tangle,
+  runout, front cover, the printer's error), a Canvas tray per filament for multi-color files with a warning for a
+  wrong material or too little left, and skipping one object of a print
 
 ## Requirements
 

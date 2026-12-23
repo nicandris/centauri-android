@@ -541,4 +541,18 @@
     <string name="moonraker_off_title">Turn off Klipper support?</string>
     <string name="moonraker_off_body">This disconnects from this printer and its alerts stop, also for a print that is running. To come back, open the demo and switch it on again in Settings.</string>
     <string name="moonraker_disable">Turn off</string>
+    <!-- COSMOS: pause reasons, a tray per filament, skipping an object -->
+    <string name="reason_tangle">Filament tangled on its spool</string>
+    <string name="reason_cover">The toolhead\'s front cover came off</string>
+    <string name="err_tray_map">the Canvas didn\'t take the tray choice, so nothing was started</string>
+    <string name="filament_number">Filament %1$d</string>
+    <string name="trays_too_few">Filaments in this file: %1$d. Loaded trays: %2$d.</string>
+    <string name="tray_wrong_material">Tray %1$s holds %2$s, but the file is sliced for %3$s.</string>
+    <string name="tray_too_little">Tray %1$s has about %2$.0f g left; this needs %3$.0f g.</string>
+    <string name="skip_object">Skip an object</string>
+    <string name="skip_object_title">Skip object %1$d (%2$s)?</string>
+    <string name="skip_object_body">The printer leaves it unfinished and goes on with the others. This can\'t be undone.</string>
+    <string name="skip_object_confirm">Skip</string>
+    <string name="object_skipped">skipped</string>
+    <string name="object_printing">printing now</string>
 </resources>

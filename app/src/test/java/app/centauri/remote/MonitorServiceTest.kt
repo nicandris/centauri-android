@@ -626,4 +626,17 @@ class MonitorServiceTest {
         looper.idleFor(Duration.ofMinutes(2))
         assertFalse(demo.status.value!!.light)
     }
+
+    @Test
+    fun aPauseAlertQuotesThePrintersOwnReason() {
+        val link = object : PrinterLink by ReasonLink(DemoPrinter(Hub.scope), { null }) {
+            override val pauseReason = MutableStateFlow<PauseReason?>(PauseReason(R.string.reason_tray_empty, "A2"))
+        }
+        use(link)
+        startService()
+        link.pause()
+        looper.idleFor(Duration.ofSeconds(18))
+        assertEquals("Tray A2 is empty · benchy", nm.getNotification(2).text())
+        assertEquals("Quoted", PauseReason(null, "Quoted").text(app.resources))
+    }
 }

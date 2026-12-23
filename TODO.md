@@ -33,7 +33,11 @@ What's not done yet, and why. Command numbers are SDCP `Cmd` ids (see `Protocol.
 - Klipper printers (OpenCentauri COSMOS over Moonraker, the experimental switch in Settings): run only
   against a virtual Klipper printer with a simulated MCU and COSMOS's object names added by hand. Nothing
   has met a real COSMOS machine (light, fans, chamber sensor, webcam on :8080, port 80 without an API key,
-  jog/home/heaters); Canvas lanes, `SET_MAP` for a chosen tray and layer info couldn't be tested at all.
+  jog/home/heaters); Canvas lanes, `SET_MAP` for the chosen trays and layer info couldn't be tested at all.
+- Klipper printers, from COSMOS 26.11.0's own sources and unit-tested only: the pause reasons (console lines of its
+  machine.cfg and canvas.cfg, and of AFC b1e8e18), a tray per filament (`SET_MAP` swaps lanes; the lanes are read back
+  before the print starts) and skipping an object (`EXCLUDE_OBJECT`; the slicer must label objects). To check on the
+  first real print: that the console names a pause within 15 s of it, and that AFC keeps the mapping through PRINT_START.
 - Spool tags (Lab): writes pages 16–24 of an NTAG213 the way Elegoo's own spools are laid out
   (OpenCentauri/Elegoo-Tag-Library dumps; codes from Savion/elegoo-rfid-editor). Only plain PLA
   is confirmed by real dumps; no tag written by the app has been put on a Canvas yet.

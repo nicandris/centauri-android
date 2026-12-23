@@ -318,6 +318,7 @@ class PrintMonitorService : Service() {
                         val code = st.print.taskId.takeIf { it.isNotEmpty() }?.let { orNull { c.taskDetails(it) }?.errorReason } ?: 0
                         // A runout pause leaves the history reason at "ok"; an empty Canvas tray says it.
                         val why = errorReasonLabel(resources, code)
+                            ?: c.pauseReason.value?.takeIf { title == R.string.alert_paused }?.text(resources)
                             ?: emptyActiveTray(c.canvas.value)?.takeIf { title == R.string.alert_paused }?.let { getString(R.string.reason_tray_empty, it.label) }
                         why?.let { reason = it; post(true) }
                     }

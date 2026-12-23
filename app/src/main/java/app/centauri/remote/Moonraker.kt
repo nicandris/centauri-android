@@ -1,6 +1,9 @@
 package app.centauri.remote
 
+import android.content.res.Resources
 import android.graphics.Bitmap
+import android.os.SystemClock
+import androidx.annotation.StringRes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +33,12 @@ import kotlin.math.roundToInt
 // The functions outside [MoonrakerClient] are pure (no I/O) so they can be unit-tested on the JVM.
 const val MOONRAKER_PORT = 80
 private const val PROBE_DEADLINE_MS = 5_000L
+/** Causes kept from the console, and how far back its history is read (Moonraker keeps 1000 lines). */
+private const val HEARD_MAX = 20
+private const val STORE_LINES = 300
+
+/** The AFC name of a tray's lane, as COSMOS's canvas.cfg has it. */
+private val Tray.lane get() = "CANVAS_${trayId + 1}"
 
 /** The Canvas's four lanes, as COSMOS's canvas.cfg names them. */
 private val LANES = (1..4).map { "AFC_canvas_lane CANVAS_$it" }
@@ -37,7 +46,7 @@ private val LANES = (1..4).map { "AFC_canvas_lane CANVAS_$it" }
 /** Everything [parseMoonrakerStatus] and [parseLanes] read; Moonraker ignores the ones a printer doesn't have. */
 private val OBJECTS = listOf(
     "print_stats", "virtual_sdcard", "display_status", "gcode_move", "extruder", "heater_bed", "temperature_sensor chamber",
-    "fan", "fan_generic aux_fan", "fan_generic case_fan", "led case", "webhooks",
+    "fan", "fan_generic aux_fan", "fan_generic case_fan", "led case", "webhooks", "exclude_object",
 ) + LANES
 
 private fun JSONObject.obj(key: String) = optJSONObject(key) ?: JSONObject()
@@ -100,9 +109,82 @@ fun parseLanes(s: JSONObject): Canvas? {
         Tray(
             canvasId = 0, trayId = i, loaded = lane.optBoolean("prep") || lane.optBoolean("load"),
             type = lane.str("material"), name = "", brand = "", color = hexColor(lane.str("color")),
+            tools = laneTools(lane), grams = lane.optDouble("weight", 0.0).takeIf { it > 0 },
         )
     }
     return Canvas(trays, 0, lanes.firstOrNull { it.second.optBoolean("tool_loaded") }?.first ?: -1)
+}
+
+/** The tools a lane feeds, from its "map": a list (["T0"]), or one name in older AFC versions; "NONE" and "" are none. */
+private fun laneTools(lane: JSONObject): List<Int> {
+    val names = lane.optJSONArray("map")?.let { a -> List(a.length()) { a.optString(it) } } ?: listOf(lane.str("map"))
+    return names.mapNotNull { it.removePrefix("T").toIntOrNull() }
+}
+
+/** Something COSMOS says on its console as it pauses a print. [detail] is a tray label or, without a [label], the message itself. */
+data class PauseReason(@param:StringRes val label: Int?, val detail: String = "") {
+    fun text(res: Resources): String = if (label == null) detail else res.getString(label, detail)
+}
+
+private val RUNOUT_LANE = Regex("""for lane CANVAS_(\d)""")
+/** M109's reports while the nozzle heats ("B:60.0 /60.0 T0:201.3 /220.0"): COSMOS lets it cool in a pause, so a resume always has them. */
+private val HEATING = Regex("""^(ok )?(B|T\d?):-?\d""")
+private const val MAX_MESSAGE = 120
+
+/**
+ * What a console [line] says about a pause, from COSMOS's machine.cfg and canvas.cfg macros and the AFC add-on's
+ * messages; null when it is about something else. An error none of them knows is quoted.
+ */
+fun pauseCause(line: String): PauseReason? = when {
+    "Filament tangle detected" in line -> PauseReason(R.string.reason_tangle)
+    "Front cover has fallen off" in line -> PauseReason(R.string.reason_cover)
+    "Runout triggered" in line || "Minimum weight threshold reached" in line ->
+        RUNOUT_LANE.find(line)?.let { PauseReason(R.string.reason_tray_empty, "A${it.groupValues[1]}") } ?: PauseReason(R.string.reason_runout)
+    "Possible filament break or jam" in line -> PauseReason(R.string.reason_jam)
+    "Refill filament" in line || "Paused for runout" in line -> PauseReason(R.string.reason_runout)
+    line.startsWith("!!") -> line.removePrefix("!!").trim().lineSequence().first().take(MAX_MESSAGE).takeIf { it.isNotEmpty() }?.let { PauseReason(null, it) }
+    else -> null
+}
+
+/** A [reason] heard on the console [at] this many ms. */
+data class HeardCause(val at: Long, val reason: PauseReason)
+
+/** How long before a pause its cause can be said: Klipper finishes the moves it has queued first. */
+private const val CAUSE_WINDOW_MS = 15_000L
+
+/**
+ * Why the print paused at [pausedAt]: the last cause heard just before it, a known one over a quoted error. Without
+ * one, the first known cause since: a runout that unloads first is only named afterwards. Null for a pause by hand.
+ */
+fun pauseReason(heard: List<HeardCause>, pausedAt: Long): PauseReason? {
+    val before = heard.filter { it.at in pausedAt - CAUSE_WINDOW_MS..pausedAt }
+    return (before.lastOrNull { it.reason.label != null } ?: before.lastOrNull() ?: heard.firstOrNull { it.at > pausedAt && it.reason.label != null })?.reason
+}
+
+/**
+ * Why an already paused print paused, from server.gcode_store's result. When it did isn't known then, so only
+ * known causes count, and none from before the nozzle last heated: that pause was resumed.
+ */
+fun storedPauseReason(result: JSONObject): PauseReason? {
+    val lines = result.optJSONArray("gcode_store").objects().filter { it.str("type") == "response" }.map { it.str("message") }
+    return lines.asReversed().takeWhile { !HEATING.containsMatchIn(it) }.firstNotNullOfOrNull { l -> pauseCause(l)?.takeIf { it.label != null } }
+}
+
+/** One of a job's objects, as the slicer labelled it. [outline] is its footprint on the plate in mm; empty when the file has none. */
+data class PrintObject(val name: String, val skipped: Boolean, val printing: Boolean, val outline: List<Pair<Float, Float>>)
+
+/** Klipper's exclude_object: the objects the file declared, in its order (by name). */
+fun parseObjects(s: JSONObject): List<PrintObject> {
+    val o = s.obj("exclude_object")
+    val skipped = o.optJSONArray("excluded_objects")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
+    return o.optJSONArray("objects").objects().map { obj ->
+        val name = obj.str("name")
+        val points = obj.optJSONArray("polygon")
+        val outline = (0 until (points?.length() ?: 0)).mapNotNull { i ->
+            points!!.optJSONArray(i)?.let { it.optDouble(0, 0.0).toFloat() to it.optDouble(1, 0.0).toFloat() }
+        }
+        PrintObject(name, name in skipped, name == o.str("current_object"), outline)
+    }
 }
 
 /** How a history job ended, from its status: completed, cancelled, or one of the failures (error, klippy_shutdown…). */
@@ -142,7 +224,30 @@ fun parseMetadata(path: String, result: JSONObject): FileInfo {
     // Some slicers' files get the weight per filament only.
     val weights = result.optJSONArray("filament_weights")
     val grams = result.optDouble("filament_weight_total", (0 until (weights?.length() ?: 0)).sumOf { weights!!.optDouble(it, 0.0) })
-    return FileInfo(thumbnailPath(path, result), result.optDouble("estimated_time", 0.0).toInt(), grams, result.optInt("layer_count"))
+    return FileInfo(
+        thumbnailPath(path, result), result.optDouble("estimated_time", 0.0).toInt(), grams, result.optInt("layer_count"),
+        filaments = parseFilaments(result),
+    )
+}
+
+/** A metadata list: a JSON array, or one written into a string (["PLA","PETG"]), or a single value. */
+private fun JSONObject.strings(key: String): List<String> {
+    val a = optJSONArray(key) ?: str(key).let { s -> runCatching { JSONArray(s) }.getOrElse { if (s.isEmpty()) JSONArray() else JSONArray().put(s) } }
+    return List(a.length()) { a.optString(it).trim() }
+}
+
+/**
+ * The filaments a file uses, from its metadata: the tools with a weight, else those the slicer lists as used, else
+ * its only one. Empty when it names several and doesn't say which are used.
+ */
+fun parseFilaments(metadata: JSONObject): List<FileFilament> {
+    val types = metadata.strings("filament_type")
+    val colors = metadata.strings("filament_colors")
+    val grams = metadata.strings("filament_weights").map { it.toDoubleOrNull() ?: 0.0 }
+    val used = grams.indices.filter { grams[it] > 0 }
+        .ifEmpty { metadata.strings("referenced_tools").mapNotNull { it.toIntOrNull() } }
+        .ifEmpty { if (types.size == 1) listOf(0) else emptyList() }
+    return used.map { FileFilament(it, types.getOrElse(it) { "" }, hexColor(colors.getOrElse(it) { "" }), grams.getOrElse(it) { 0.0 }) }
 }
 
 /**
@@ -190,6 +295,7 @@ class MoonrakerClient(
     private val port: Int = MOONRAKER_PORT,
     private val requestTimeoutMs: Long = 10_000L,
     private val minRetryMs: Long = MIN_RETRY_MS,
+    private val clockMs: () -> Long = SystemClock::elapsedRealtime,
 ) : PrinterLink {
     private val confined = scope.coroutineContext[ContinuationInterceptor] ?: Dispatchers.Main.immediate
 
@@ -214,6 +320,10 @@ class MoonrakerClient(
     override val thumbnail: StateFlow<Bitmap?> = _thumbnail.asStateFlow()
     override val name: StateFlow<String> = _name.asStateFlow()
     override val canvas: StateFlow<Canvas?> = _canvas.asStateFlow()
+    private val _pauseReason = MutableStateFlow<PauseReason?>(null)
+    override val pauseReason: StateFlow<PauseReason?> = _pauseReason.asStateFlow()
+    private val _objects = MutableStateFlow<List<PrintObject>>(emptyList())
+    override val objects: StateFlow<List<PrintObject>> = _objects.asStateFlow()
     override val attributes: StateFlow<JSONObject?> = _attributes.asStateFlow()
 
     private var ws: WebSocket? = null
@@ -236,6 +346,13 @@ class MoonrakerClient(
     private var jobInfo: FileInfo? = null
     private var jobLoader: Job? = null
     private var lastHistory: List<HistoryEntry>? = null
+
+    /** The last few causes for a pause heard on the console, on this connection. */
+    private val heard = ArrayDeque<HeardCause>()
+    /** Whether the print was paused when last seen; null before the first look on a connection. */
+    private var wasPaused: Boolean? = null
+    /** When it paused, if that was seen to happen. */
+    private var pausedAt: Long? = null
 
     /** The first webcam's stream, once Moonraker listed it; it streams whether or not anyone watches. */
     private var camera: String? = null
@@ -277,7 +394,17 @@ class MoonrakerClient(
         jobFile = ""
         jobInfo = null
         lastHistory = null
+        forgetPause()
+        _objects.value = emptyList()
         retryDelayMs = minRetryMs
+    }
+
+    /** What was heard and seen on a connection says nothing about the next: a pause may have come and gone in between. */
+    private fun forgetPause() {
+        heard.clear()
+        wasPaused = null
+        pausedAt = null
+        _pauseReason.value = null
     }
 
     private fun open() {
@@ -313,6 +440,7 @@ class MoonrakerClient(
     private fun opened() {
         open = true
         retryDelayMs = minRetryMs
+        forgetPause()
         // A job whose estimate and picture never arrived (a lost reply) is looked up again.
         if (jobInfo == null) jobFile = ""
         subscribe()
@@ -420,6 +548,11 @@ class MoonrakerClient(
         }
         when (j.optString("method")) {
             "notify_status_update" -> j.optJSONArray("params")?.optJSONObject(0)?.let { mergeStatus(snapshot, it); rebuild() }
+            "notify_gcode_response" -> j.optJSONArray("params")?.optString(0)?.let(::pauseCause)?.let {
+                if (heard.size == HEARD_MAX) heard.removeFirst()
+                heard += HeardCause(clockMs(), it)
+                explainPause()
+            }
             "notify_klippy_ready" -> subscribe()
             // A disconnected Klipper sends no updates of its own, and whatever it was printing has failed.
             "notify_klippy_shutdown", "notify_klippy_disconnected" -> {
@@ -454,7 +587,28 @@ class MoonrakerClient(
         val status = parseMoonrakerStatus(snapshot, jobInfo)
         _status.value = status
         _canvas.value = parseLanes(snapshot)
+        _objects.value = parseObjects(snapshot)
+        followPause(status.print.status == PrintState.PAUSED)
         _connected.value = ready || status.print.status == PrintState.ERROR
+    }
+
+    private fun followPause(paused: Boolean) {
+        val before = wasPaused
+        wasPaused = paused
+        if (paused == before) return
+        pausedAt = if (paused && before == false) clockMs() else null
+        _pauseReason.value = null
+        if (!paused) return
+        explainPause()
+        // Paused before we connected: the console's history may still tell.
+        if (before == null) ask {
+            val reason = call("server.gcode_store", JSONObject().put("count", STORE_LINES)).optJSONObject("result")?.let(::storedPauseReason)
+            if (wasPaused == true && pausedAt == null) _pauseReason.value = reason
+        }
+    }
+
+    private fun explainPause() {
+        pausedAt?.let { _pauseReason.value = pauseReason(heard, it) }
     }
 
     /** Where Moonraker serves a file under gcodes; "" for no path. */
@@ -492,10 +646,19 @@ class MoonrakerClient(
     override suspend fun taskDetails(taskId: String): HistoryEntry? = null
 
     /** 0 when started, else Moonraker's error code. Leveling, timelapse and plate are Klipper's own business. */
-    override suspend fun startPrint(path: String, autoLevel: Boolean, timelapse: Boolean, plate: Int, tray: Tray?): Int {
+    override suspend fun startPrint(path: String, autoLevel: Boolean, timelapse: Boolean, plate: Int, trays: Map<Int, Tray>): Int {
         fun JSONObject.ack() = optJSONObject("error")?.let { e -> e.optInt("code").takeIf { it != 0 } ?: -1 } ?: 0
-        // AFC: the file's only tool (T0) feeds from the chosen lane. Untested on a real Canvas.
-        if (tray != null) call("printer.gcode.script", script("SET_MAP LANE=CANVAS_${tray.trayId + 1} MAP=T0")).ack().let { if (it != 0) return it }
+        // AFC swaps: the lane gets the tool, the tool's old lane gets what this one had. Tools on different lanes
+        // don't undo each other, so any order does. Untested on a real Canvas.
+        trays.forEach { (tool, tray) ->
+            call("printer.gcode.script", script("SET_MAP LANE=${tray.lane} MAP=T$tool")).ack().let { if (it != 0) return it }
+        }
+        // A mapping AFC refuses is only a line on its console, and the print would come out in the wrong colors: look.
+        if (trays.isNotEmpty()) {
+            val lanes = JSONObject().apply { trays.values.forEach { put("AFC_canvas_lane ${it.lane}", JSONArray().put("map")) } }
+            val now = call("printer.objects.query", JSONObject().put("objects", lanes)).obj("result").obj("status")
+            if (trays.any { (tool, tray) -> tool !in laneTools(now.obj("AFC_canvas_lane ${tray.lane}")) }) throw PrinterException(R.string.err_tray_map)
+        }
         return call("printer.print.start", JSONObject().put("filename", path)).ack()
     }
 
@@ -504,6 +667,9 @@ class MoonrakerClient(
     /** A failed print stays "error" until its file is let go of: cancelling does nothing to it (Klipper's print_stats). */
     override fun stopPrint() =
         if (_status.value?.print?.status == PrintState.ERROR) gcode("SDCARD_RESET_FILE") else command("printer.print.cancel")
+    /** Only a name the running job declared, quoted; one that could end the quotes or the command isn't sent. */
+    override fun skipObject(name: String) = busy && name.none { it in "\"\\;\n\r" } &&
+        objects.value.any { it.name == name && !it.skipped } && gcode("EXCLUDE_OBJECT NAME=\"$name\"")
     override fun setLight(on: Boolean) = gcode("SET_LED LED=case WHITE=${if (on) 1 else 0}")
     override fun setSpeed(pct: Int) = gcode("M220 S${pct.coerceIn(50, 160)}")
     override fun setNozzle(c: Int) = gcode("M104 S${c.coerceIn(0, 320)}")

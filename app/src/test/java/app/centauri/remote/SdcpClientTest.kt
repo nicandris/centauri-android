@@ -711,7 +711,7 @@ class SdcpClientTest {
         waitFor("tray change") { client.canvas.value?.activeTray == 1 }
 
         val tray = client.canvas.value!!.trays[1]
-        runBlocking { assertEquals(0, client.startPrint("/local/a.gcode", false, false, 0, tray)) }
+        runBlocking { assertEquals(0, client.startPrint("/local/a.gcode", false, false, 0, mapOf(0 to tray))) }
         assertEquals("""[{"t":0,"canvas_id":0,"tray_id":1}]""", sent(CMD_START)[0].getJSONArray("slot_map").toString())
 
         // A reconnect asks again straight away; detaching clears the trays.
