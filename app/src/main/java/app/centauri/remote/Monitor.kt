@@ -299,7 +299,9 @@ class PrintMonitorService : Service() {
                     if (title == R.string.alert_paused) {
                         delay(PAUSE_SETTLE_MS)
                         // Stopped meanwhile with that alert switched off: nothing replaced this one.
-                        if (c.status.value?.print?.status != PrintState.PAUSED) return@launch
+                        // Not "still PAUSED": the printer may go on to unload filament (24, 26) during a pause.
+                        val now = c.status.value
+                        if (!stillRunning(st, now) || now?.print?.status == PrintState.STOPPING) return@launch
                     }
                     post(false)
                     launch {
