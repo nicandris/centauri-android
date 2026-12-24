@@ -57,9 +57,9 @@ What's not done yet, and why. Command numbers are SDCP `Cmd` ids (see `Protocol.
 
 ## Docs and screenshots
 
-- [x] **New screenshots** (2026-10-27): README and store phone shots retaken on 0.9.x (emulator,
-  demo mode). Still old: the tablet shot. Not shot (ask first, the README keeps one row): Control tab,
-  notification actions, Live Update, widgets, Quick Settings tile.
+- [x] **New screenshots** (2026-12-24): README and store phone shots retaken on 1.1.3 (demo mode, every tab and
+  Lab on), with Spool tags added. The test phone has no NFC, so the Tags shot is a build that skips that check.
+  Still old: the tablet shot. Not shot: Control tab, notification actions, Live Update, widgets, Quick Settings tile.
 - [x] **README** feature list cut to one line per area (2026-10-27).
 
 ## Release and distribution
