@@ -133,13 +133,21 @@ data class Status(
     val idle get() = print.status == PrintState.IDLE || print.status == PrintState.STOPPED || print.status == PrintState.COMPLETE
 }
 
+/**
+ * The firmware can stay on a finished start-up step (18–22, "Preheating done") well into a print: seen on
+ * V1.4.49 at layer 721 of 755. With the machine printing (1) and layers going down, that is printing.
+ */
+private fun settledStatus(code: Int, machine: Int, layer: Int) =
+    if (machine == 1 && layer > 0 && code in 18..22) PrintState.PRINTING else code
+
 fun parseStatus(s: JSONObject): Status {
     val fan = s.optJSONObject("CurrentFanSpeed") ?: JSONObject()
     val light = s.optJSONObject("LightStatus") ?: JSONObject()
     val p = s.optJSONObject("PrintInfo") ?: JSONObject()
     val rgb = light.optJSONArray("RgbLight")
+    val machine = s.optJSONArray("CurrentStatus")?.optInt(0) ?: 0
     return Status(
-        machine = s.optJSONArray("CurrentStatus")?.optInt(0) ?: 0,
+        machine = machine,
         nozzle = s.optDouble("TempOfNozzle", 0.0), nozzleTarget = s.optDouble("TempTargetNozzle", 0.0),
         bed = s.optDouble("TempOfHotbed", 0.0), bedTarget = s.optDouble("TempTargetHotbed", 0.0),
         chamber = s.optDouble("TempOfBox", 0.0),
@@ -148,7 +156,7 @@ fun parseStatus(s: JSONObject): Status {
         rgb = rgb?.let { a -> List(a.length()) { a.optInt(it) } } ?: listOf(0, 0, 0),
         canvas = s.optInt("AmsConnectStatus") == 1, plate = s.optInt("PlatFormType"),
         print = PrintInfo(
-            status = p.optInt("Status"), layer = p.optInt("CurrentLayer"), totalLayers = p.optInt("TotalLayer"),
+            status = settledStatus(p.optInt("Status"), machine, p.optInt("CurrentLayer")), layer = p.optInt("CurrentLayer"), totalLayers = p.optInt("TotalLayer"),
             // FDM firmware reports ticks in seconds.
             elapsedS = p.optInt("CurrentTicks"), totalS = p.optInt("TotalTicks"), progress = p.optInt("Progress"),
             file = p.optString("Filename"), taskId = p.optString("TaskId"), speedPct = p.optInt("PrintSpeedPct", 100),
