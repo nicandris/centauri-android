@@ -48,4 +48,18 @@ class StatusParseTest {
         assertEquals(100, st.print.speedPct)
         assertEquals(listOf(0, 0, 0), st.rgb)
     }
+
+    @Test
+    fun aStartUpStepTheFirmwareNeverLeavesIsPrintingOnceLayersGoDown() {
+        fun code(status: Int, machine: Int = 1, layer: Int = 721) = parseStatus(
+            JSONObject("""{"CurrentStatus":[$machine],"PrintInfo":{"Status":$status,"CurrentLayer":$layer,"TotalLayer":755}}"""),
+        ).print.status
+        assertEquals(PrintState.PRINTING, code(PrintState.PREHEATING_DONE))
+        assertEquals(PrintState.PRINTING, code(PrintState.LEVELING_DONE))
+        // Still starting up, or not printing: as reported.
+        assertEquals(PrintState.PREHEATING_DONE, code(PrintState.PREHEATING_DONE, layer = 0))
+        assertEquals(PrintState.PREHEATING_DONE, code(PrintState.PREHEATING_DONE, machine = 0))
+        // Steps under way, pauses and errors keep their own state.
+        for (s in listOf(PrintState.PREHEATING, PrintState.PAUSED, PrintState.AUTO_FEEDING, PrintState.ERROR)) assertEquals(s, code(s))
+    }
 }

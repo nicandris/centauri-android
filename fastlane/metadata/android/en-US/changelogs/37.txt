@@ -1,0 +1,1 @@
+- A print no longer stays on "Preheating done" when the printer keeps reporting it: progress, Pause and the first-layer and time-left alerts work again
