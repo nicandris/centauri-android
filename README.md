@@ -8,9 +8,9 @@ local protocol (SDCP) the printer's own web interface uses.
 > trademarks of their owner.
 
 <!-- Light or dark screenshots, following the reader's GitHub theme. -->
-| Status | Files | Start a print |
-|---|---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/status.png"><img alt="Status" src="docs/screenshots/status-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/files.png"><img alt="Files" src="docs/screenshots/files-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/start.png"><img alt="Start a print" src="docs/screenshots/start-light.png"></picture> |
+| Status | Prints | Start a print | Spool tags |
+|---|---|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/status.png"><img alt="Status" src="docs/screenshots/status-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/prints.png"><img alt="Prints" src="docs/screenshots/prints-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/start.png"><img alt="Start a print" src="docs/screenshots/start-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tags.png"><img alt="Spool tags" src="docs/screenshots/tags-light.png"></picture> |
 
 Screenshots are from the built-in demo mode, so you can try the app without a printer too.
 
