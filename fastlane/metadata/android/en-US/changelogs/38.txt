@@ -1,0 +1,1 @@
+- Spool tags: take a photo of the filament and tap it to pick its color, or mix one with sliders

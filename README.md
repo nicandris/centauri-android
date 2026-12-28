@@ -24,7 +24,7 @@ Screenshots are from the built-in demo mode, so you can try the app without a pr
   - History: how each print ended and why one failed; print again, remove entries
 - **Canvas**: each tray's filament and colour, which one is feeding, which tray a print uses
 - **Spool tags**: write NTAG213/215/216 Canvas filament tags over NFC, from a tray or by hand, or copy
-  one from another spool; optionally as its own tab
+  one from another spool; pick the colour with the camera or sliders; optionally as its own tab
 - **Notifications**: progress with Pause/Resume and Stop; alerts with a camera photo and a Camera
   button (Pause on errors, the empty Canvas tray on a runout); a first-layer snapshot; a reminder
   before the end; lost contact
