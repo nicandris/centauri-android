@@ -92,7 +92,8 @@ Robolectric's own runtime jars are downloaded outside this check.
    `versionCode`. No notes, no release (docs, CI and dependency bumps wait for the next one).
 2. Merge. The workflow tests and builds unsigned, signs in a separate job that runs no build code,
    publishes `v<versionName>`, then pushes the next patch version to `main` with `[skip ci]` (and records the
-   released `versionCode=versionName` in `app/versions.properties` for the in-app release notes). For a
+   released `versionCode=versionName` in `app/versions.properties` for the in-app release notes, and the notes
+   in [CHANGELOG.md](CHANGELOG.md)). For a
    minor or major release, bump `versionName` in the PR.
 3. Let it finish before merging the next PR with notes.
 
