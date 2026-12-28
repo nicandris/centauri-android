@@ -2,18 +2,23 @@ package app.centauri.remote
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Bitmap
 import android.nfc.NfcAdapter
 import android.nfc.tech.NfcA
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +28,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -40,10 +47,12 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -59,14 +68,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -75,6 +87,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
@@ -270,6 +283,7 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
                 }
             }
         }
+        ColorTools(rgb ?: tag.color) { color = "%06X".format(it); written = null }
         OutlinedTextField(
             color, { color = it.filter { c -> c.isLetterOrDigit() }.take(6).uppercase(); written = null }, Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.tray_colour)) }, prefix = { Text("#") }, singleLine = true, isError = rgb == null,
@@ -291,6 +305,91 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
         }
     }
 }
+
+/** Two more ways to a colour: mix [rgb] with sliders, or photograph the filament and tap it. */
+@Composable
+private fun ColorTools(rgb: Int, onPick: (Int) -> Unit) {
+    val res = LocalResources.current
+    val snack = LocalSnackbar.current
+    var mixing by rememberSaveable { mutableStateOf(false) }
+    var photo by remember { mutableStateOf<Bitmap?>(null) }
+    // Where the photo was sampled, as fractions of its width and height.
+    var spot by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
+    val pick by rememberUpdatedState(onPick)
+    fun sample(b: Bitmap, at: Offset) {
+        spot = at
+        pick(sampleColor(b.width, b.height, (at.x * b.width).toInt(), (at.y * b.height).toInt(), b::getPixel))
+    }
+    // The phone's camera app takes the picture and hands back a thumbnail: no camera permission, nothing stored.
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { shot ->
+        // getPixel can't read a hardware bitmap.
+        shot?.copy(Bitmap.Config.ARGB_8888, false)?.let { photo = it; sample(it, Offset(0.5f, 0.5f)) }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(mixing, { mixing = !mixing }, { Text(stringResource(R.string.spool_mix)) })
+        FilterChip(photo != null, {
+            if (photo != null) photo = null else try {
+                camera.launch(null)
+            } catch (_: ActivityNotFoundException) {
+                snack.say(res.getString(R.string.no_app))
+            }
+        }, { Text(stringResource(R.string.spool_photo)) })
+    }
+    photo?.let { b ->
+        Text(stringResource(R.string.spool_photo_tap), style = MaterialTheme.typography.bodyMedium)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Image(
+                b.asImageBitmap(), stringResource(R.string.spool_photo_desc),
+                Modifier.heightIn(max = 280.dp).aspectRatio(b.width.toFloat() / b.height)
+                    .clip(MaterialTheme.shapes.medium)
+                    .pointerInput(b) { detectTapGestures { sample(b, Offset(it.x / size.width, it.y / size.height)) } }
+                    .drawWithContent {
+                        drawContent()
+                        val at = Offset(spot.x * size.width, spot.y * size.height)
+                        val r = size.minDimension / 20
+                        drawCircle(Color.Black, r + 2.dp.toPx(), at, style = Stroke(2.dp.toPx()))
+                        drawCircle(Color.White, r, at, style = Stroke(2.dp.toPx()))
+                    },
+            )
+        }
+    }
+    if (mixing) ColorSliders(rgb, onPick)
+}
+
+/** Hue, saturation and brightness of [rgb]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ColorSliders(rgb: Int, onPick: (Int) -> Unit) {
+    // Kept beside [rgb]: a grey has no hue and black no saturation, so reading them back would move the other sliders.
+    var kept by remember { mutableStateOf(hsvOf(rgb)) }
+    val hsv = if (rgbOf(kept) == rgb) kept else hsvOf(rgb)
+    val (h, s, v) = hsv
+    Column {
+        listOf(
+            Triple(R.string.spool_hue, 360f, (0..6).map { Color.hsv(it * 60f, 1f, 1f) }),
+            Triple(R.string.spool_saturation, 1f, listOf(Color.hsv(h, 0f, v), Color.hsv(h, 1f, v))),
+            Triple(R.string.spool_brightness, 1f, listOf(Color.Black, Color.hsv(h, s, 1f))),
+        ).forEachIndexed { i, (label, max, track) ->
+            val name = stringResource(label)
+            Text(name, style = MaterialTheme.typography.labelLarge)
+            val slider = remember { SliderState(hsv[i], 0, 0f..max) }
+            slider.value = hsv[i]
+            Slider(
+                slider, { kept = hsv.toMutableList().apply { this[i] = it }; onPick(rgbOf(kept)) },
+                Modifier.semantics { contentDescription = name },
+                track = {
+                    Box(
+                        Modifier.fillMaxWidth().height(16.dp).clip(CircleShape).background(Brush.horizontalGradient(track))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    )
+                },
+            )
+        }
+    }
+}
+
+private fun hsvOf(rgb: Int): List<Float> = FloatArray(3).also { android.graphics.Color.colorToHSV(rgb, it) }.toList()
+private fun rgbOf(hsv: List<Float>) = android.graphics.Color.HSVToColor(hsv.toFloatArray()) and 0xFFFFFF
 
 private val KRAFT = Color(0xFFD9A66C)
 private val KRAFT_DARK = Color(0xFFB9824A)
