@@ -161,6 +161,17 @@ class HubTest {
     }
 
     @Test
+    fun spoolmanSettingsPersist() {
+        Hub.init(app)
+        assertEquals(SpoolmanSettings(), Hub.spoolman.value)
+        val s = SpoolmanSettings("http://10.0.0.5:8000", linkFilament = true, storage = "Shelf")
+        Hub.setSpoolman(s)
+        Hub.init(app)
+        assertEquals(s, Hub.spoolman.value)
+        Hub.setSpoolman(SpoolmanSettings())
+    }
+
+    @Test
     fun theStartUpCheckRunsOnceAndRemembersADismissal() = kotlinx.coroutines.runBlocking {
         val server = mockwebserver3.MockWebServer().apply { start() }
         val url = server.url("/latest").toString()

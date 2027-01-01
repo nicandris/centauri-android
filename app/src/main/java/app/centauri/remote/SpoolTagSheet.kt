@@ -147,6 +147,16 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
     var copied by remember { mutableStateOf<Boolean?>(null) }
     // Tags written since the form opened: the status counts them, so a second success doesn't look like the first.
     var count by rememberSaveable { mutableIntStateOf(0) }
+    // The Spoolman lab: the spool the form was filled in from, which written tags are linked to.
+    val spoolman = rememberSpoolman()
+    val link = remember(spoolman) { spoolman?.let { StickerLink(it, res) } }
+    var picking by remember { mutableStateOf(false) }
+    val fill = { t: SpoolTag ->
+        tag = t
+        color = "%06X".format(t.color)
+        minTemp = t.minTemp.toString()
+        maxTemp = t.maxTemp.toString()
+    }
     val min = minTemp.toIntOrNull()
     val max = maxTemp.toIntOrNull()
     val rgb = color.takeIf { it.length == 6 }?.toIntOrNull(16)
@@ -164,19 +174,20 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
     val canWrite = adapter != null && nfcOn && ready != null
     LaunchedEffect(canWrite) { if (!canWrite) armed = false }
     val current by rememberUpdatedState(ready)
-    DisposableEffect(adapter, nfcOn, activity) {
-        if (adapter != null && nfcOn && activity != null) {
+    DisposableEffect(adapter, nfcOn, activity, link, picking) {
+        // The spool picker reads stickers itself while it's open.
+        if (adapter != null && nfcOn && activity != null && !picking) {
             // Reader mode stays on while the form shows, so a tag near the phone doesn't open another app.
             // Called on a binder thread, where blocking tag I/O is expected.
             adapter.enableReaderMode(activity, { t ->
+                if (link?.scanning == true) {
+                    link.scanned(t.id)
+                    activity.runOnUiThread { haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
+                    return@enableReaderMode
+                }
                 if (reading) {
                     val got = runCatching { NfcA.get(t)!!.use { it.connect(); SpoolTag.decode(readSpoolTag(it::transceive)) } }.getOrNull()
-                    if (got != null) {
-                        tag = got
-                        color = "%06X".format(got.color)
-                        minTemp = got.minTemp.toString()
-                        maxTemp = got.maxTemp.toString()
-                    }
+                    if (got != null) fill(got)
                     copied = got != null
                     reading = false
                     activity.runOnUiThread { haptic.performHapticFeedback(if (got != null) HapticFeedbackType.Confirm else HapticFeedbackType.Reject) }
@@ -187,13 +198,16 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
                 val result = runCatching { NfcA.get(t)!!.use { it.connect(); writeSpoolTag(data, it::transceive) } }
                 val ok = result.isSuccess
                 failure = result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
-                if (ok) count++
+                if (ok) {
+                    count++
+                    link?.scanned(t.id)
+                }
                 written = ok
                 armed = false
                 activity.runOnUiThread { haptic.performHapticFeedback(if (ok) HapticFeedbackType.Confirm else HapticFeedbackType.Reject) }
             }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null)
         }
-        onDispose { if (adapter != null && nfcOn && activity != null) adapter.disableReaderMode(activity) }
+        onDispose { if (adapter != null && nfcOn && activity != null && !picking) adapter.disableReaderMode(activity) }
     }
 
     Column(
@@ -216,7 +230,7 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
                 .clickable(
                     enabled = canWrite, role = Role.Button,
                     onClickLabel = stringResource(if (armed) android.R.string.cancel else R.string.spool_tag_write),
-                ) { armed = !armed; written = null; reading = false; copied = null }
+                ) { armed = !armed; written = null; reading = false; copied = null; link?.stop() }
                 .semantics { contentDescription = description },
         )
         val status = when {
@@ -243,7 +257,7 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
             color = if (written == false || copied == false || ready == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
         if (adapter != null && nfcOn) {
-            TextButton({ reading = !reading; armed = false; written = null; copied = null }, Modifier.align(Alignment.CenterHorizontally)) {
+            TextButton({ reading = !reading; armed = false; written = null; copied = null; link?.stop() }, Modifier.align(Alignment.CenterHorizontally)) {
                 Text(stringResource(if (reading) android.R.string.cancel else R.string.spool_copy))
             }
         }
@@ -256,6 +270,7 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
                 }
             }, Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.spool_nfc_settings)) }
         }
+        link?.let { StickerLinkCard(it, canScan = adapter != null && nfcOn, onPick = { picking = true }) { armed = false; reading = false; written = null; copied = null } }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Picker(stringResource(R.string.spool_material), tag.family.name, TAG_MATERIALS.map { it.name }, Modifier.weight(1f)) {
                 edit(SpoolTag.of(it, color = tag.color)); minTemp = TAG_MATERIALS[it].minTemp.toString(); maxTemp = TAG_MATERIALS[it].maxTemp.toString()
@@ -303,6 +318,15 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SpoolTag.WEIGHTS.forEach { g -> FilterChip(tag.grams == g, { edit(tag.copy(grams = g)) }, { Text(stringResource(R.string.spool_grams, g)) }) }
         }
+    }
+    if (link != null && picking) SpoolPicker(link.api, stringResource(R.string.spoolman_fill), onDismiss = { picking = false }) { s ->
+        picking = false
+        armed = false
+        written = null
+        copied = null
+        link.choose(s)
+        val t = s.toTag()
+        if (t != null) fill(t) else link.say(res.getString(R.string.spoolman_no_code, s.material))
     }
 }
 

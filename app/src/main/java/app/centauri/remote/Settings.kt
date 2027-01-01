@@ -213,6 +213,8 @@ fun SettingsScreen(
             ) { Text(stringResource(R.string.spool_tag_write)) }
             val spoolTab by Hub.spoolTab.collectAsStateWithLifecycle()
             SwitchRow(stringResource(R.string.spool_tab_title), stringResource(R.string.spool_tab_body), spoolTab, onChange = Hub::setSpoolTab)
+            val labs by Hub.labs.collectAsStateWithLifecycle()
+            if (Lab.SPOOLMAN in labs) SpoolmanRow()
             val moonraker by Hub.moonraker.collectAsStateWithLifecycle()
             SwitchRow(
                 stringResource(R.string.moonraker_title), stringResource(R.string.moonraker_body), moonraker,

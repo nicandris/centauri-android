@@ -33,6 +33,7 @@ enum class Lab(@StringRes val title: Int, @StringRes val body: Int) {
     PRINT_STEPS(R.string.lab_steps_title, R.string.lab_steps_body),
     USB_STORAGE(R.string.lab_usb_title, R.string.lab_usb_body),
     TIMELAPSES(R.string.lab_timelapse_title, R.string.lab_timelapse_body),
+    SPOOLMAN(R.string.lab_spoolman_title, R.string.lab_spoolman_body),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
