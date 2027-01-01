@@ -2,6 +2,10 @@
 
 The release workflow adds each release here, from its notes in `fastlane/metadata/android/en-US/changelogs/`.
 
+## 1.1.5 - 2027-01-01
+
+- Labs: spool manager. Connect Spoolman or FilaMan in Settings, then choose which spool is in each Canvas tray, fill in spool tags from a spool, and link NFC stickers to it
+
 ## 1.1.4 - 2026-12-28
 
 - Spool tags: take a photo of the filament and tap it to pick its color, or mix one with sliders
