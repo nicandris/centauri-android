@@ -87,6 +87,10 @@ object Hub {
     /** A bottom-bar tab for writing spool tags, while that lab is on; off by default. */
     val spoolTab: StateFlow<Boolean> = _spoolTab.asStateFlow()
 
+    private val _spoolServer = MutableStateFlow(SpoolServerSettings())
+    /** The spool manager lab's server and choices; nothing is sent while its address is blank or the lab is off. */
+    val spoolServer: StateFlow<SpoolServerSettings> = _spoolServer.asStateFlow()
+
     private val _moonraker = MutableStateFlow(false)
     /** Experimental: printers running OpenCentauri COSMOS (Klipper + Moonraker); off by default. */
     val moonraker: StateFlow<Boolean> = _moonraker.asStateFlow()
@@ -142,6 +146,14 @@ object Hub {
             else Notice.entries.filter { it.name in on || (known != null && it.onByDefault && it.name !in known) }.toSet()
         _dynamicColor.value = prefs.getBoolean(KEY_DYNAMIC_COLOR, false)
         _spoolTab.value = prefs.getBoolean(KEY_SPOOL_TAB, false)
+        fun saved(key: String, default: String) = prefs.getString(key, default)!!
+        _spoolServer.value = SpoolServerSettings().let { d ->
+            SpoolServerSettings(
+                SpoolProvider.entries.firstOrNull { it.name == prefs.getString(KEY_SPOOL_PROVIDER, null) } ?: d.provider,
+                saved(KEY_SPOOLMAN, d.spoolmanUrl), saved(KEY_FILAMAN, d.filamanUrl), saved(KEY_FILAMAN_KEY, d.filamanKey),
+                prefs.getBoolean(KEY_STICKER_FILAMENT, d.linkFilament), saved(KEY_SPOOL_STORAGE, d.storage),
+            )
+        }
         _updateCheck.value = prefs.getBoolean(KEY_UPDATE_CHECK, true)
         _moonraker.value = prefs.getBoolean(KEY_MOONRAKER, false)
         _order.value = ListOrder(
@@ -304,6 +316,18 @@ object Hub {
         _spoolTab.value = on
     }
 
+    fun setSpoolServer(s: SpoolServerSettings) {
+        prefs.edit {
+            putString(KEY_SPOOL_PROVIDER, s.provider.name)
+            putString(KEY_SPOOLMAN, s.spoolmanUrl)
+            putString(KEY_FILAMAN, s.filamanUrl)
+            putString(KEY_FILAMAN_KEY, s.filamanKey)
+            putBoolean(KEY_STICKER_FILAMENT, s.linkFilament)
+            putString(KEY_SPOOL_STORAGE, s.storage)
+        }
+        _spoolServer.value = s
+    }
+
     /** Whether switching to [on] is confirmed first: on always (experimental), off when it disconnects the printer in use. */
     fun moonrakerSwitchAsks(on: Boolean) = on || _client.value?.printer?.backend == Backend.MOONRAKER
 
@@ -369,6 +393,12 @@ object Hub {
     private const val KEY_LABS = "labs"
     private const val KEY_DYNAMIC_COLOR = "dynamicColor"
     private const val KEY_SPOOL_TAB = "spoolTab"
+    private const val KEY_SPOOLMAN = "spoolman"
+    private const val KEY_SPOOL_PROVIDER = "spoolProvider"
+    private const val KEY_FILAMAN = "filaman"
+    private const val KEY_FILAMAN_KEY = "filamanKey"
+    private const val KEY_STICKER_FILAMENT = "stickerFilament"
+    private const val KEY_SPOOL_STORAGE = "spoolStorage"
     private const val KEY_START = "start:"
     private const val KEY_SORT = "sort"
     private const val KEY_CLOCK_WARNING = "clockWarning"

@@ -145,7 +145,7 @@ tasks.register<JacocoCoverageVerification>("verifyDebugUnitTestCoverage") {
                 "**/R.class", "**/R$*", "**/BuildConfig*", "**/ComposableSingletons*",
                 // Composables and their UI-only state holders.
                 "**/AboutKt*", "**/LabsKt*", "**/LibraryKt*", "**/MainActivity*", "**/SettingsKt*",
-                "**/StatusScreenKt*", "**/SpoolTagSheetKt*", "**/ThemeKt*", "**/Screen.class", "**/Tab.class", "**/Change.class",
+                "**/StatusScreenKt*", "**/SpoolTagSheetKt*", "**/SpoolServerSheetKt*", "**/StickerLink*", "**/ThemeKt*", "**/Screen.class", "**/Tab.class", "**/Change.class",
                 "**/Change$*.class", "**/StartPrint.class", "**/Confirm.class", "**/SettingsDialog.class",
                 "**/SettingsDialog$*.class", "**/OpenRequest.class", "**/TagWrite.class",
             )

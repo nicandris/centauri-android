@@ -34,7 +34,8 @@ Screenshots are from the built-in demo mode, so you can try the app without a pr
 - **Update banner**: when the app opens it asks GitHub once for a newer release (Settings can turn that off)
 - Phones, tablets and foldables; light and dark; English, Dutch and Greek
 - **Labs**, off by default until tried on a real printer: skip preheating and stop filament feed,
-  USB drive in Files, timelapses in History
+  USB drive in Files, timelapses in History, Spoolman or FilaMan (choose the spool in each Canvas tray, fill in spool tags,
+  link NFC stickers)
 - **Klipper printers** (experimental, a switch in Settings): a Centauri Carbon running OpenCentauri COSMOS,
   by its IP address; so far tested against a simulated Klipper printer only
 
@@ -55,8 +56,8 @@ Download the APK from [Releases](../../releases) and open it on your phone. The 
 F-Droid or IzzyOnDroid yet; the store texts for those are ready in `fastlane/metadata/android/`.
 
 When it opens, the app asks GitHub once whether a newer release is out and shows a banner if so;
-Settings → **Check for updates at start** turns that off. Apart from that and the links you tap,
-nothing leaves your network.
+Settings → **Check for updates at start** turns that off. Apart from that, the links you tap and the
+Spoolman or FilaMan server you may enter yourself, nothing leaves your network.
 
 ## Build
 
