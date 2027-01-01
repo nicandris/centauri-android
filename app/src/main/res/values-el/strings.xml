@@ -570,4 +570,6 @@
         <item quantity="one">Συνδέθηκε με το %1$s: %2$d καρούλι</item>
         <item quantity="other">Συνδέθηκε με το %1$s: %2$d καρούλια</item>
     </plurals>
+    <string name="stock_refused">Το %1$s το απέρριψε: %2$s</string>
+    <string name="stock_slots">Οι θέσεις του Canvas είναι οι υποδοχές του πρόσθετου Centauri Carbon του %1$s ή, χωρίς αυτό, οι τοποθεσίες Canvas 1 έως Canvas 4. Ένα καρούλι που αντικαθίσταται πηγαίνει σε αυτή την τοποθεσία.</string>
 </resources>

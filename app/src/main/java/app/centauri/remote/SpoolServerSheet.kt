@@ -79,7 +79,7 @@ private fun Resources.serverError(e: IOException, provider: SpoolProvider): Stri
     e !is SpoolServerException -> getString(R.string.stock_unreachable, provider.label)
     e.blocked -> getString(R.string.stock_blocked, provider.label)
     e.denied -> getString(if (provider == SpoolProvider.FILAMAN) R.string.stock_key_refused else R.string.stock_login, provider.label)
-    else -> getString(R.string.stock_error, provider.label, e.code)
+    else -> e.reason?.let { getString(R.string.stock_refused, provider.label, it) } ?: getString(R.string.stock_error, provider.label, e.code)
 }
 
 /** Settings' row for the lab: the server in use; a tap opens its settings. */
@@ -165,7 +165,7 @@ private fun SpoolServerSettingsSheet(start: SpoolServerSettings, onDismiss: () -
             OutlinedTextField(
                 edited.storage, { edited = edited.copy(storage = it.take(64)) }, Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.stock_storage)) }, singleLine = true,
-                supportingText = { Text(stringResource(R.string.stock_locations, edited.provider.label)) },
+                supportingText = { Text(stringResource(if (filaman) R.string.stock_slots else R.string.stock_locations, edited.provider.label)) },
             )
             Button({ Hub.setSpoolServer(clean(edited)); onDismiss() }, Modifier.align(Alignment.End), enabled = !bad) {
                 Text(stringResource(R.string.stock_save))
@@ -287,7 +287,7 @@ fun TraySpool(api: SpoolServer, tray: Tray) {
     LaunchedEffect(api, busy) {
         if (busy) return@LaunchedEffect
         try {
-            here = api.spools().inTray(tray)
+            here = api.inTray(tray)
         } catch (e: IOException) {
             message = res.serverError(e, api.provider)
         }

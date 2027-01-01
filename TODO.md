@@ -38,7 +38,7 @@ What's not done yet, and why. Command numbers are SDCP `Cmd` ids (see `Protocol.
   (OpenCentauri/Elegoo-Tag-Library dumps; codes from Savion/elegoo-rfid-editor). Only plain PLA
   is confirmed by real dumps; no tag written by the app has been put on a Canvas yet.
 
-- Spool manager (Lab): the clients were run against a real Spoolman 0.27.1 and FilaMan 3.17.1; scanning and linking stickers over NFC
+- Spool manager (Lab): the clients were run against a real Spoolman 0.27.1 and FilaMan 3.17.1, its Centauri plugin 0.1.16 against a simulated printer; scanning and linking stickers over NFC
   and the whole flow on a phone with a real Canvas were not.
 
 - Delete files (Cmd 259) and delete history entries (Cmd 322): payloads follow the printer's web

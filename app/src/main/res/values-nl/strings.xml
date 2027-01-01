@@ -570,4 +570,6 @@
         <item quantity="one">Verbonden met %1$s: %2$d spoel</item>
         <item quantity="other">Verbonden met %1$s: %2$d spoelen</item>
     </plurals>
+    <string name="stock_refused">%1$s weigerde dat: %2$s</string>
+    <string name="stock_slots">Lades zijn de slots van de Centauri Carbon-plugin van %1$s, of zonder die plugin de locaties Canvas 1 tot en met Canvas 4. Een spoel die plaatsmaakt voor een andere gaat naar deze locatie.</string>
 </resources>

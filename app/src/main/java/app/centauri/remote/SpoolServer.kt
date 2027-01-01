@@ -107,6 +107,8 @@ class SpoolServerException(val code: Int, val body: String = "") : IOException("
     val blocked get() = code == 0 || code in 300..399
     /** A wrong API key, or a login in front of the server. */
     val denied get() = code == 401 || code == 403
+    /** FilaMan's own words for why it refused, like a slot that can't change during a print. */
+    val reason get() = runCatching { JSONObject(body).getJSONObject("detail").getString("message") }.getOrNull()?.ifBlank { null }
 }
 
 /** What a sticker is linked to. */
@@ -124,6 +126,9 @@ interface SpoolServer {
 
     /** Every spool that isn't archived. */
     suspend fun spools(): List<StockSpool>
+
+    /** The spools the server has in [tray]; more than one is a mistake in its data. */
+    suspend fun inTray(tray: Tray): List<StockSpool> = spools().inTray(tray)
 
     /** Links sticker [uid] to [target], taking it off [from]. Throws [TagTakenException] when something else holds it. */
     suspend fun link(uid: String, target: TagTarget, from: TagTarget? = null)
@@ -212,7 +217,11 @@ class Spoolman(http: OkHttpClient, base: String) : SpoolServer {
     }
 }
 
-/** FilaMan (Fire-Devils/filaman-system, 3.x) at [base], with a user's API [key]. */
+/**
+ * FilaMan (Fire-Devils/filaman-system, 3.x) at [base], with a user's API [key]. With its Centauri Carbon plugin
+ * (Un0kNow/filaman-centauri-cc1) a tray is one of the plugin's Canvas slots, and the plugin keeps the spool's location;
+ * without it a tray is a location, as in Spoolman.
+ */
 class FilaMan(http: OkHttpClient, base: String, key: String) : SpoolServer {
     override val provider get() = SpoolProvider.FILAMAN
     private val api = JsonApi(http, base, "ApiKey $key")
@@ -264,7 +273,51 @@ class FilaMan(http: OkHttpClient, base: String, key: String) : SpoolServer {
         api.call("PATCH", "spools/${spool.id}", JSONObject().put(if (spool.uids.isEmpty()) "rfid_uid" else "rfid_uid_2", uid))
     }
 
+    /** The plugin's slots: [printer] is FilaMan's id for it, [spools] which spool is in which slot ("1-0" is A1). */
+    private class Slots(val printer: Int, val spools: Map<String, Int?>)
+
+    /** Null without the plugin, or before it has seen a Canvas. */
+    private suspend fun slots(): Slots? {
+        // ponytail: with two Centauri Carbons in FilaMan this can't tell which is ours, so it uses locations; match on
+        // driver_config.host when someone has two.
+        val printer = all("printers").filter { it.text("driver_key") == "centauri_cc1" && it.optBoolean("is_active") }.singleOrNull() ?: return null
+        val id = printer.getInt("id")
+        val canvas = api.get("printers/$id/slots") { JSONArray(it).objects() }
+            .filter { it.optBoolean("is_active") && it.optJSONObject("custom_fields")?.optBoolean("cc1_canvas") == true }
+        if (canvas.isEmpty()) return null
+        return Slots(id, canvas.associate { s ->
+            s.getJSONObject("custom_fields").text("slot_index") to s.optJSONObject("assignment")?.number("spool_id")?.toInt()
+        })
+    }
+
+    private val Tray.slot get() = "${canvasId + 1}-$trayId"
+
+    override suspend fun inTray(tray: Tray): List<StockSpool> {
+        val slots = slots() ?: return super.inTray(tray)
+        return slots.spools[tray.slot]?.let { id -> spools().filter { it.id == id } }.orEmpty()
+    }
+
+    /** Has the plugin do [action] with [spool] in [slot]; it refuses during a print and for an empty tray. */
+    private suspend fun act(printer: Int, action: String, spool: StockSpool, slot: String, more: JSONObject = JSONObject()) {
+        val (unit, tray) = slot.split('-').map { it.toInt() }
+        val params = more.put("ams_id", unit).put("tray_id", tray).put("spool_id", spool.id)
+        api.call("POST", "printers/$printer/driver/action", JSONObject().put("action", action).put("params", params))
+    }
+
+    private suspend fun placeInSlot(slots: Slots, spool: StockSpool, slot: String, storage: String): List<StockSpool> {
+        val old = slots.spools[slot]
+        if (old == spool.id) return emptyList()
+        // The plugin allows a spool in one slot only.
+        slots.spools.entries.firstOrNull { it.value == spool.id }?.let { act(slots.printer, "remove_spool", spool, it.key) }
+        act(slots.printer, "send_filament_to_tray", spool, slot, JSONObject().put("filament_data", JSONObject()))
+        val out = spools().filter { it.id == old }
+        // The plugin leaves the one it took out without a location.
+        if (out.isNotEmpty()) locationId(storage)?.let { to -> out.forEach { move(it, to) } }
+        return out
+    }
+
     override suspend fun place(spool: StockSpool, tray: Tray, storage: String): List<StockSpool> {
+        slots()?.let { return placeInSlot(it, spool, tray.slot, storage) }
         val out = spools().inTray(tray).filter { it.id != spool.id }
         if (out.isNotEmpty()) {
             val to = locationId(storage)

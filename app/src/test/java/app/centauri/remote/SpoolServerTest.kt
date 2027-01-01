@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The spool managers against a local HTTP server; the JSON is what Spoolman 0.27.1 and FilaMan 3.17.1 answer, trimmed. */
-class SpoolmanTest {
+class SpoolServerTest {
     private val server = MockWebServer().apply { start() }
     private val api = Spoolman(OkHttpClient.Builder().followRedirects(false).build(), serverUrl("${server.hostName}:${server.port}/")!!)
 
@@ -269,30 +270,101 @@ class SpoolmanTest {
     @Test
     fun aFilaManSpoolPutInATrayReplacesTheOneThere() {
         val spool = StockSpool(2, 7, "", "", "PLA", null, null, null, null, "", emptySet(), emptySet())
-        fun listed() { places(); page(fm(1, 2), fm(2)) }
+        fun listed() { page(); places(); page(fm(1, 2), fm(2)) }
         listed()
         places()
         answer()
         places()
         answer()
         assertEquals(listOf(1), runBlocking { filaman.place(spool, tray(0, 1), "Storage") }.map { it.id })
-        val sent = List(6) { sent() }
-        assertEquals("""POST /api/v1/spools/1/move {"location_id":1}""", sent[3])
-        assertEquals("""POST /api/v1/spools/2/move {"location_id":2}""", sent[5])
+        val sent = List(7) { sent() }
+        assertEquals("""POST /api/v1/spools/1/move {"location_id":1}""", sent[4])
+        assertEquals("""POST /api/v1/spools/2/move {"location_id":2}""", sent[6])
         // An empty tray whose location FilaMan doesn't know yet, and no storage location for the next one.
         listed()
         places()
         answer("""{"id":9}""", 201)
         answer()
         assertTrue(runBlocking { filaman.place(spool, tray(0, 3), "") }.isEmpty())
-        val made = List(5) { sent() }
-        assertEquals("""POST /api/v1/locations {"name":"Canvas 4"}""", made[3])
-        assertEquals("""POST /api/v1/spools/2/move {"location_id":9}""", made[4])
+        val made = List(6) { sent() }
+        assertEquals("""POST /api/v1/locations {"name":"Canvas 4"}""", made[4])
+        assertEquals("""POST /api/v1/spools/2/move {"location_id":9}""", made[5])
         listed()
         answer()
         places()
         answer()
         runBlocking { filaman.place(spool, tray(0, 1), "") }
-        assertEquals("""POST /api/v1/spools/1/move {"location_id":null}""", List(5) { sent() }[2])
+        assertEquals("""POST /api/v1/spools/1/move {"location_id":null}""", List(6) { sent() }[3])
+    }
+
+    private fun printers(vararg slots: String) {
+        page("""{"id":4,"driver_key":"bambuddy","is_active":true}""", """{"id":3,"driver_key":"centauri_cc1","is_active":true}""")
+        answer(slots.joinToString(",", "[", "]"))
+    }
+    private fun slot(index: String, spool: Int?) =
+        """{"is_active":true,"custom_fields":{"slot_index":"$index","cc1_canvas":true},"assignment":{"spool_id":$spool}}"""
+    private val holder = """{"is_active":true,"custom_fields":{"slot_index":"0-0"},"assignment":{"spool_id":9}}"""
+    private fun stock(id: Int) = StockSpool(id, 7, "", "", "PLA", null, null, null, null, "", emptySet(), emptySet())
+
+    @Test
+    fun withTheCentauriPluginATrayIsItsSlot() {
+        printers(holder, slot("1-0", null), slot("1-1", 2))
+        places()
+        page(fm(1, 2), fm(2))
+        assertEquals(listOf(2), runBlocking { filaman.inTray(tray(0, 1)) }.map { it.id })
+        printers(holder, slot("1-0", null))
+        assertTrue(runBlocking { filaman.inTray(tray(0, 0)) }.isEmpty())
+        // No Canvas seen yet, or no plugin: the tray is a location.
+        printers(holder)
+        places()
+        page(fm(1, 2), fm(2))
+        assertEquals(listOf(1), runBlocking { filaman.inTray(tray(0, 1)) }.map { it.id })
+        answer("[${spool(1, "Canvas 2")}]")
+        assertEquals(listOf(1), runBlocking { api.inTray(tray(0, 1)) }.map { it.id })
+    }
+
+    @Test
+    fun aSpoolMovesBetweenSlotsThroughThePlugin() {
+        printers(holder, slot("1-0", 1), slot("1-1", 2))
+        answer()
+        answer()
+        places()
+        page(fm(1), fm(2))
+        places()
+        answer()
+        assertEquals(listOf(2), runBlocking { filaman.place(stock(1), tray(0, 1), "Storage") }.map { it.id })
+        val sent = List(8) { server.takeRequest() }
+        fun body(i: Int) = JSONObject(sent[i].body!!.utf8())
+        assertEquals("/api/v1/printers/3/driver/action", sent[2].url.encodedPath)
+        assertEquals("remove_spool 1 1 0", body(2).run { getString("action") + getJSONObject("params").run { " ${getInt("spool_id")} ${getInt("ams_id")} ${getInt("tray_id")}" } })
+        assertEquals("send_filament_to_tray 1 1 1", body(3).run { getString("action") + getJSONObject("params").run { " ${getInt("spool_id")} ${getInt("ams_id")} ${getInt("tray_id")}" } })
+        assertEquals("/api/v1/spools/2/move", sent[7].url.encodedPath)
+    }
+
+    @Test
+    fun anEmptySlotJustTakesTheSpoolAndTheSameSpoolChangesNothing() {
+        printers(slot("1-0", 1), slot("1-1", null))
+        assertTrue(runBlocking { filaman.place(stock(1), tray(0, 0), "Storage") }.isEmpty())
+        printers(slot("1-0", 1), slot("1-1", null))
+        answer()
+        places()
+        page(fm(1), fm(2))
+        assertTrue(runBlocking { filaman.place(stock(2), tray(0, 1), "Storage") }.isEmpty())
+        // The one taken out stays without a location when none is set for that.
+        printers(slot("1-0", 1))
+        answer()
+        places()
+        page(fm(1), fm(2))
+        assertEquals(listOf(1), runBlocking { filaman.place(stock(2), tray(0, 0), "") }.map { it.id })
+    }
+
+    @Test
+    fun aRefusedSlotSaysWhy() {
+        printers(slot("1-0", null))
+        answer("""{"detail":{"code":"action_failed","message":"Wait until the print has ended"}}""", 500)
+        val e = assertThrows(SpoolServerException::class.java) { runBlocking { filaman.place(stock(1), tray(0, 0), "Storage") } }
+        assertEquals("Wait until the print has ended", e.reason)
+        assertNull(SpoolServerException(500, "oops").reason)
+        assertNull(SpoolServerException(500, """{"detail":{"message":" "}}""").reason)
     }
 }
