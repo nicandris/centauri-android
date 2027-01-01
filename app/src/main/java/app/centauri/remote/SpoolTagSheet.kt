@@ -147,9 +147,9 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
     var copied by remember { mutableStateOf<Boolean?>(null) }
     // Tags written since the form opened: the status counts them, so a second success doesn't look like the first.
     var count by rememberSaveable { mutableIntStateOf(0) }
-    // The Spoolman lab: the spool the form was filled in from, which written tags are linked to.
-    val spoolman = rememberSpoolman()
-    val link = remember(spoolman) { spoolman?.let { StickerLink(it, res) } }
+    // The spool manager lab: the spool the form was filled in from, which written tags are linked to.
+    val server = rememberSpoolServer()
+    val link = remember(server) { server?.let { StickerLink(it, res) } }
     var picking by remember { mutableStateOf(false) }
     val fill = { t: SpoolTag ->
         tag = t
@@ -319,14 +319,14 @@ fun SpoolTagForm(start: SpoolTag, contentPadding: PaddingValues) {
             SpoolTag.WEIGHTS.forEach { g -> FilterChip(tag.grams == g, { edit(tag.copy(grams = g)) }, { Text(stringResource(R.string.spool_grams, g)) }) }
         }
     }
-    if (link != null && picking) SpoolPicker(link.api, stringResource(R.string.spoolman_fill), onDismiss = { picking = false }) { s ->
+    if (link != null && picking) SpoolPicker(link.api, stringResource(R.string.stock_fill, link.api.provider.label), onDismiss = { picking = false }) { s ->
         picking = false
         armed = false
         written = null
         copied = null
         link.choose(s)
         val t = s.toTag()
-        if (t != null) fill(t) else link.say(res.getString(R.string.spoolman_no_code, s.material))
+        if (t != null) fill(t) else link.say(res.getString(R.string.stock_no_code, s.material))
     }
 }
 

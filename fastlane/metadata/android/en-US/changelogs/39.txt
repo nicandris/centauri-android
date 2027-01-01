@@ -1,1 +1,1 @@
-- Labs: Spoolman. Enter your server in Settings, then choose which spool is in each Canvas tray, fill in spool tags from a spool, and link NFC stickers to it
+- Labs: spool manager. Connect Spoolman or FilaMan in Settings, then choose which spool is in each Canvas tray, fill in spool tags from a spool, and link NFC stickers to it

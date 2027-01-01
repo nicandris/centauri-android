@@ -161,14 +161,14 @@ class HubTest {
     }
 
     @Test
-    fun spoolmanSettingsPersist() {
+    fun spoolServerSettingsPersist() {
         Hub.init(app)
-        assertEquals(SpoolmanSettings(), Hub.spoolman.value)
-        val s = SpoolmanSettings("http://10.0.0.5:8000", linkFilament = true, storage = "Shelf")
-        Hub.setSpoolman(s)
+        assertEquals(SpoolServerSettings(), Hub.spoolServer.value)
+        val s = SpoolServerSettings(SpoolProvider.FILAMAN, "http://10.0.0.5:7912", "http://10.0.0.5:8083", "uak.1.x", linkFilament = true, storage = "Shelf")
+        Hub.setSpoolServer(s)
         Hub.init(app)
-        assertEquals(s, Hub.spoolman.value)
-        Hub.setSpoolman(SpoolmanSettings())
+        assertEquals(s, Hub.spoolServer.value)
+        Hub.setSpoolServer(SpoolServerSettings())
     }
 
     @Test

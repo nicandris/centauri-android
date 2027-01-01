@@ -19,7 +19,7 @@
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
 
     <!-- Cleartext is app-wide because network-security-config can't scope it to a LAN IP range;
-         the only hosts contacted are the printer, URLs the printer hands back and the user's Spoolman. -->
+         the only hosts contacted are the printer, URLs the printer hands back and the user's spool manager. -->
     <application
         android:name=".CentauriApp"
         android:label="@string/app_name"

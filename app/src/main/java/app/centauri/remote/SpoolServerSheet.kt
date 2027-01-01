@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,6 +29,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
@@ -56,90 +59,117 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.IOException
 import kotlin.math.roundToInt
 
-/** The Spoolman to talk to; null while the lab is off or its address isn't set. */
+/** The spool manager to talk to; null while the lab is off or it isn't set up. */
 @Composable
-fun rememberSpoolman(): Spoolman? {
+fun rememberSpoolServer(): SpoolServer? {
     val labs by Hub.labs.collectAsStateWithLifecycle()
-    val settings by Hub.spoolman.collectAsStateWithLifecycle()
-    val url = settings.url.takeIf { Lab.SPOOLMAN in labs && it.isNotEmpty() }
-    return remember(url) { url?.let { Spoolman(Hub.http, it) } }
+    val settings by Hub.spoolServer.collectAsStateWithLifecycle()
+    val on = Lab.SPOOL_SERVER in labs
+    return remember(on, settings) { if (on) settings.server(Hub.http) else null }
 }
 
-private fun Resources.spoolmanError(e: IOException): String = when {
-    e is TagTakenException -> getString(R.string.spoolman_taken)
-    e !is SpoolmanException -> getString(R.string.spoolman_unreachable)
-    e.blocked -> getString(R.string.spoolman_blocked)
-    else -> getString(R.string.spoolman_error, e.code)
+private fun Resources.serverError(e: IOException, provider: SpoolProvider): String = when {
+    e is TagTakenException -> getString(R.string.stock_taken, provider.label)
+    e is TagsFullException -> getString(R.string.stock_tags_full, provider.label)
+    e !is SpoolServerException -> getString(R.string.stock_unreachable, provider.label)
+    e.blocked -> getString(R.string.stock_blocked, provider.label)
+    e.denied -> getString(if (provider == SpoolProvider.FILAMAN) R.string.stock_key_refused else R.string.stock_login, provider.label)
+    else -> getString(R.string.stock_error, provider.label, e.code)
 }
 
 /** Settings' row for the lab: the server in use; a tap opens its settings. */
 @Composable
-fun SpoolmanRow() {
-    val settings by Hub.spoolman.collectAsStateWithLifecycle()
+fun SpoolServerRow() {
+    val settings by Hub.spoolServer.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf(false) }
     ListItem(
-        supportingContent = { Text(settings.url.ifEmpty { stringResource(R.string.spoolman_not_set) }) },
+        supportingContent = {
+            Text(if (settings.server(Hub.http) == null) stringResource(R.string.stock_not_set) else "${settings.provider.label} · ${settings.url}")
+        },
         modifier = Modifier.clickable(role = Role.Button) { open = true },
-    ) { Text(stringResource(R.string.lab_spoolman_title)) }
-    if (open) SpoolmanSettingsSheet(settings) { open = false }
+    ) { Text(stringResource(R.string.lab_stock_title)) }
+    if (open) SpoolServerSettingsSheet(settings) { open = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SpoolmanSettingsSheet(start: SpoolmanSettings, onDismiss: () -> Unit) {
+private fun SpoolServerSettingsSheet(start: SpoolServerSettings, onDismiss: () -> Unit) {
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
-    var url by remember { mutableStateOf(start.url) }
-    var filament by remember { mutableStateOf(start.linkFilament) }
-    var storage by remember { mutableStateOf(start.storage) }
+    var edited by remember { mutableStateOf(start) }
     var result by remember { mutableStateOf<String?>(null) }
-    var testing by remember { mutableStateOf(false) }
-    val base = spoolmanUrl(url)
+    var testing by remember { mutableStateOf<Job?>(null) }
+    // A change makes the last test, or one still running, say nothing about what's on screen.
+    val edit = { s: SpoolServerSettings ->
+        testing?.cancel()
+        testing = null
+        result = null
+        edited = s
+    }
+    val filaman = edited.provider == SpoolProvider.FILAMAN
+    val key = rememberTextFieldState(start.filamanKey)
+    LaunchedEffect(key.text.toString()) { edit(edited) }
+    fun clean(s: SpoolServerSettings) = s.copy(
+        spoolmanUrl = serverUrl(s.spoolmanUrl).orEmpty(), filamanUrl = serverUrl(s.filamanUrl).orEmpty(), storage = s.storage.trim(),
+        // Header values must be plain visible ASCII; a pasted key can bring a line break along.
+        filamanKey = key.text.filter { it in '!'..'~' }.toString(),
+    )
+    val bad = edited.url.isNotBlank() && serverUrl(edited.url) == null
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(R.string.lab_spoolman_title), style = MaterialTheme.typography.titleLarge)
-            val bad = url.isNotBlank() && base == null
-            OutlinedTextField(
-                url, { url = it; result = null }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.spoolman_address)) },
-                placeholder = { Text("http://192.168.1.10:8000") }, singleLine = true, isError = bad,
-                supportingText = if (bad) ({ Text(stringResource(R.string.spoolman_address_bad)) }) else null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            OutlinedButton(
-                {
-                    testing = true
-                    scope.launch {
-                        result = try {
-                            res.getString(R.string.spoolman_ok, Spoolman(Hub.http, base!!).version())
-                        } catch (e: IOException) {
-                            res.spoolmanError(e)
-                        }
-                        testing = false
-                    }
-                },
-                enabled = base != null && !testing,
-            ) { Text(stringResource(R.string.spoolman_test)) }
-            result?.let { Status(it) }
-            Text(stringResource(R.string.spoolman_link_to), style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!filament, { filament = false }, { Text(stringResource(R.string.spoolman_link_spool)) })
-                FilterChip(filament, { filament = true }, { Text(stringResource(R.string.spoolman_link_filament)) })
+            Text(stringResource(R.string.lab_stock_title), style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SpoolProvider.entries.forEach { p -> FilterChip(edited.provider == p, { edit(edited.copy(provider = p)) }, { Text(p.label) }) }
             }
             OutlinedTextField(
-                storage, { storage = it.take(64) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.spoolman_storage)) },
-                singleLine = true, supportingText = { Text(stringResource(R.string.spoolman_locations)) },
+                edited.url, { edit(if (filaman) edited.copy(filamanUrl = it) else edited.copy(spoolmanUrl = it)) }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.stock_address)) }, placeholder = { Text(edited.provider.example) },
+                singleLine = true, isError = bad, supportingText = if (bad) ({ Text(stringResource(R.string.stock_address_bad)) }) else null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
-            Button(
-                { Hub.setSpoolman(SpoolmanSettings(base.orEmpty(), filament, storage.trim())); onDismiss() },
-                Modifier.align(Alignment.End), enabled = !bad,
-            ) { Text(stringResource(R.string.spoolman_save)) }
+            if (filaman) OutlinedSecureTextField(
+                key, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.stock_key)) },
+                supportingText = { Text(stringResource(R.string.stock_key_hint)) },
+            )
+            val server = clean(edited).server(Hub.http)
+            OutlinedButton(
+                {
+                    testing = scope.launch {
+                        result = try {
+                            val n = server!!.spools().size
+                            res.getQuantityString(R.plurals.stock_ok, n, server.provider.label, n)
+                        } catch (e: IOException) {
+                            res.serverError(e, edited.provider)
+                        }
+                        testing = null
+                    }
+                },
+                enabled = server != null && testing == null,
+            ) { Text(stringResource(R.string.stock_test)) }
+            result?.let { Status(it) }
+            if (!filaman) {
+                Text(stringResource(R.string.stock_link_to), style = MaterialTheme.typography.titleSmall)
+                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!edited.linkFilament, { edited = edited.copy(linkFilament = false) }, { Text(stringResource(R.string.stock_link_spool)) })
+                    FilterChip(edited.linkFilament, { edited = edited.copy(linkFilament = true) }, { Text(stringResource(R.string.stock_link_filament)) })
+                }
+            }
+            OutlinedTextField(
+                edited.storage, { edited = edited.copy(storage = it.take(64)) }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.stock_storage)) }, singleLine = true,
+                supportingText = { Text(stringResource(R.string.stock_locations, edited.provider.label)) },
+            )
+            Button({ Hub.setSpoolServer(clean(edited)); onDismiss() }, Modifier.align(Alignment.End), enabled = !bad) {
+                Text(stringResource(R.string.stock_save))
+            }
         }
     }
 }
@@ -150,12 +180,12 @@ private fun Status(text: String) =
     Text(text, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
 
 @Composable
-private fun SpoolmanSpool.facts() = listOfNotNull(
-    "#$id", remaining?.let { stringResource(R.string.spoolman_left, it.roundToInt()) }, location.ifEmpty { null },
+private fun StockSpool.facts() = listOfNotNull(
+    "#$id", remaining?.let { stringResource(R.string.stock_left, it.roundToInt()) }, location.ifEmpty { null },
 ).joinToString(" · ")
 
 @Composable
-private fun SpoolRow(s: SpoolmanSpool, modifier: Modifier = Modifier) = ListItem(
+private fun SpoolRow(s: StockSpool, modifier: Modifier = Modifier) = ListItem(
     leadingContent = {
         Box(
             Modifier.size(32.dp).clip(CircleShape).background(s.color?.let { Color(0xFF000000 or it.toLong()) } ?: Color.Transparent)
@@ -166,15 +196,15 @@ private fun SpoolRow(s: SpoolmanSpool, modifier: Modifier = Modifier) = ListItem
     modifier = modifier, colors = ListItemDefaults.colors(containerColor = Color.Transparent), // takes the sheet's own
 ) { Text(s.title.ifEmpty { "#${s.id}" }) }
 
-/** Choose one of Spoolman's spools: search, tap, or hold a linked sticker to the phone. */
+/** Choose one of the server's spools: search, tap, or hold a linked sticker to the phone. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SpoolPicker(api: Spoolman, title: String, onDismiss: () -> Unit, onPick: (SpoolmanSpool) -> Unit) {
+fun SpoolPicker(api: SpoolServer, title: String, onDismiss: () -> Unit, onPick: (StockSpool) -> Unit) {
     val res = LocalResources.current
     val activity = LocalActivity.current
     val ctx = LocalContext.current
     val adapter = remember { NfcAdapter.getDefaultAdapter(ctx)?.takeIf { it.isEnabled } }
-    var spools by remember { mutableStateOf<List<SpoolmanSpool>?>(null) }
+    var spools by remember { mutableStateOf<List<StockSpool>?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -188,7 +218,7 @@ fun SpoolPicker(api: Spoolman, title: String, onDismiss: () -> Unit, onPick: (Sp
             spools = api.spools().sortedBy { it.title.lowercase() }
         } catch (e: IOException) {
             failed = true
-            message = res.spoolmanError(e)
+            message = res.serverError(e, api.provider)
         }
     }
     val scanned by rememberUpdatedState { id: ByteArray ->
@@ -198,11 +228,11 @@ fun SpoolPicker(api: Spoolman, title: String, onDismiss: () -> Unit, onPick: (Sp
         when {
             all == null -> {}
             found.size == 1 -> onPick(found.single())
-            found.isEmpty() -> message = res.getString(if (uid == null) R.string.spoolman_random_tag else R.string.spoolman_unknown_tag)
+            found.isEmpty() -> message = res.getString(if (uid == null) R.string.stock_random_tag else R.string.stock_unknown_tag, api.provider.label)
             else -> {
                 query = ""
                 only = found.map { it.id }.toSet()
-                message = res.getString(R.string.spoolman_several)
+                message = res.getString(R.string.stock_several)
             }
         }
     }
@@ -222,7 +252,7 @@ fun SpoolPicker(api: Spoolman, title: String, onDismiss: () -> Unit, onPick: (Sp
                 label = { Text(stringResource(R.string.search)) }, singleLine = true, enabled = spools != null,
             )
             if (adapter != null) Text(
-                stringResource(R.string.spoolman_scan_hint), style = MaterialTheme.typography.bodyMedium,
+                stringResource(R.string.stock_scan_hint), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             message?.let { Status(it) }
@@ -238,19 +268,19 @@ fun SpoolPicker(api: Spoolman, title: String, onDismiss: () -> Unit, onPick: (Sp
             val text = "${s.title} #${s.id} ${s.location}".lowercase()
             only?.contains(s.id) ?: words.all { it in text }
         }
-        if (shown.isEmpty()) Text(stringResource(R.string.spoolman_no_match), Modifier.padding(24.dp))
+        if (shown.isEmpty()) Text(stringResource(R.string.stock_no_match), Modifier.padding(24.dp))
         LazyColumn(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             items(shown, key = { it.id }) { s -> SpoolRow(s, Modifier.clickable(role = Role.Button) { onPick(s) }) }
         }
     }
 }
 
-/** In a tray's details: the spool Spoolman has there, and a button to put another one in. */
+/** In a tray's details: the spool the server has there, and a button to put another one in. */
 @Composable
-fun TraySpool(api: Spoolman, tray: Tray) {
+fun TraySpool(api: SpoolServer, tray: Tray) {
     val res = LocalResources.current
-    val settings by Hub.spoolman.collectAsStateWithLifecycle()
-    var here by remember { mutableStateOf<List<SpoolmanSpool>?>(null) }
+    val settings by Hub.spoolServer.collectAsStateWithLifecycle()
+    var here by remember { mutableStateOf<List<StockSpool>?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -259,20 +289,20 @@ fun TraySpool(api: Spoolman, tray: Tray) {
         try {
             here = api.spools().inTray(tray)
         } catch (e: IOException) {
-            message = res.spoolmanError(e)
+            message = res.serverError(e, api.provider)
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            stringResource(R.string.spoolman_in_tray), style = MaterialTheme.typography.bodyLarge,
+            stringResource(R.string.stock_in_tray, api.provider.label), style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         here?.forEach { SpoolRow(it) }
-        if (here?.isEmpty() == true) Text(stringResource(R.string.spoolman_none), style = MaterialTheme.typography.bodyLarge)
+        if (here?.isEmpty() == true) Text(stringResource(R.string.stock_none), style = MaterialTheme.typography.bodyLarge)
         message?.let { Status(it) }
-        OutlinedButton({ picking = true }, enabled = !busy) { Text(stringResource(R.string.spoolman_choose)) }
+        OutlinedButton({ picking = true }, enabled = !busy) { Text(stringResource(R.string.stock_choose)) }
     }
-    if (picking) SpoolPicker(api, stringResource(R.string.spoolman_choose_for, tray.label), onDismiss = { picking = false }) { s ->
+    if (picking) SpoolPicker(api, stringResource(R.string.stock_choose_for, tray.label), onDismiss = { picking = false }) { s ->
         picking = false
         busy = true
         message = null
@@ -280,19 +310,19 @@ fun TraySpool(api: Spoolman, tray: Tray) {
         Hub.scope.launch {
             message = try {
                 val out = api.place(s, tray, settings.storage)
-                (listOf(res.getString(R.string.spoolman_placed, s.title, tray.label)) +
-                    out.map { res.getString(R.string.spoolman_taken_out, it.title, settings.storage) }).joinToString("\n")
+                (listOf(res.getString(R.string.stock_placed, s.title, tray.label)) +
+                    out.map { res.getString(R.string.stock_taken_out, it.title, settings.storage) }).joinToString("\n")
             } catch (e: IOException) {
-                res.spoolmanError(e)
+                res.serverError(e, api.provider)
             }
             busy = false
         }
     }
 }
 
-/** The tag form's Spoolman side: the chosen spool, and linking the tags that are written or scanned to it. */
-class StickerLink(val api: Spoolman, private val res: Resources) {
-    var spool by mutableStateOf<SpoolmanSpool?>(null)
+/** The tag form's spool manager side: the chosen spool, and linking the tags that are written or scanned to it. */
+class StickerLink(val api: SpoolServer, private val res: Resources) {
+    var spool by mutableStateOf<StockSpool?>(null)
         private set
     /** The next tag is linked as it is, without writing it: a spool's own tag is locked. */
     var scanning by mutableStateOf(false)
@@ -303,7 +333,7 @@ class StickerLink(val api: Spoolman, private val res: Resources) {
     var taken by mutableStateOf<Pair<String, TagTarget>?>(null)
         private set
 
-    fun choose(s: SpoolmanSpool?) {
+    fun choose(s: StockSpool?) {
         spool = s
         stop()
     }
@@ -326,20 +356,20 @@ class StickerLink(val api: Spoolman, private val res: Resources) {
         if (spool == null) return
         stop()
         val uid = tagUid(id)
-        if (uid == null) message = res.getString(R.string.spoolman_random_tag) else link(uid)
+        if (uid == null) message = res.getString(R.string.stock_random_tag) else link(uid)
     }
 
     fun link(uid: String, from: TagTarget? = null) {
         val s = spool ?: return
-        val filament = Hub.spoolman.value.linkFilament
+        val filament = Hub.spoolServer.value.linksFilament
         taken = null
         Hub.scope.launch {
             message = try {
                 api.link(uid, TagTarget(filament, if (filament) s.filamentId else s.id), from)
-                res.getString(R.string.spoolman_linked)
+                res.getString(R.string.stock_linked, api.provider.label)
             } catch (e: IOException) {
                 taken = (e as? TagTakenException)?.holder?.let { uid to it }
-                res.spoolmanError(e)
+                res.serverError(e, api.provider)
             }
         }
     }
@@ -348,21 +378,21 @@ class StickerLink(val api: Spoolman, private val res: Resources) {
 /** [onScan] runs as scanning starts, so the form stops waiting for a tag to write or copy. */
 @Composable
 fun StickerLinkCard(link: StickerLink, canScan: Boolean, onPick: () -> Unit, onScan: () -> Unit) {
-    val settings by Hub.spoolman.collectAsStateWithLifecycle()
+    val settings by Hub.spoolServer.collectAsStateWithLifecycle()
     Column {
-        OutlinedButton(onPick, Modifier.fillMaxWidth()) { Text(stringResource(R.string.spoolman_fill)) }
+        OutlinedButton(onPick, Modifier.fillMaxWidth()) { Text(stringResource(R.string.stock_fill, link.api.provider.label)) }
         link.spool?.let { s ->
             SpoolRow(s)
             Text(
-                stringResource(if (settings.linkFilament) R.string.spoolman_links_filament else R.string.spoolman_links_spool),
+                stringResource(if (settings.linksFilament) R.string.stock_links_filament else R.string.stock_links_spool, link.api.provider.label),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (canScan) TextButton({ if (link.scanning) link.stop() else { onScan(); link.scan() } }) {
-                Text(stringResource(if (link.scanning) R.string.cancel else R.string.spoolman_link_only))
+                Text(stringResource(if (link.scanning) R.string.cancel else R.string.stock_link_only))
             }
-            TextButton({ link.choose(null) }) { Text(stringResource(R.string.spoolman_clear)) }
+            TextButton({ link.choose(null) }) { Text(stringResource(R.string.stock_clear)) }
         }
-        (if (link.scanning) stringResource(R.string.spoolman_link_hold) else link.message)?.let { Status(it) }
-        link.taken?.let { (uid, holder) -> TextButton({ link.link(uid, holder) }) { Text(stringResource(R.string.spoolman_move)) } }
+        (if (link.scanning) stringResource(R.string.stock_link_hold) else link.message)?.let { Status(it) }
+        link.taken?.let { (uid, holder) -> TextButton({ link.link(uid, holder) }) { Text(stringResource(R.string.stock_move)) } }
     }
 }

@@ -867,7 +867,7 @@ private fun CanvasCard(c: PrinterLink, labs: Set<Lab>) {
     details?.let { t ->
         val writeTag = if (t.loaded) ({ details = null; tagFor = SpoolTag.forTray(t) }) else null
         // The demo's trays are made up: they must not move real spools.
-        TraySheet(t, cv.isActive(t), rememberSpoolman().takeIf { c !is DemoPrinter }, writeTag) { details = null }
+        TraySheet(t, cv.isActive(t), rememberSpoolServer().takeIf { c !is DemoPrinter }, writeTag) { details = null }
     }
     tagFor?.let { SpoolTagSheet(it) { tagFor = null } }
 }
@@ -875,7 +875,7 @@ private fun CanvasCard(c: PrinterLink, labs: Set<Lab>) {
 /** What the printer knows about one tray, and (Labs) a button to write it to a spool tag. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TraySheet(t: Tray, active: Boolean, spoolman: Spoolman?, onWriteTag: (() -> Unit)?, onDismiss: () -> Unit) {
+private fun TraySheet(t: Tray, active: Boolean, server: SpoolServer?, onWriteTag: (() -> Unit)?, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -899,7 +899,7 @@ private fun TraySheet(t: Tray, active: Boolean, spoolman: Spoolman?, onWriteTag:
                     Text(value, Modifier.weight(3f), style = MaterialTheme.typography.bodyLarge)
                 }
             }
-            spoolman?.let { TraySpool(it, t) }
+            server?.let { TraySpool(it, t) }
             onWriteTag?.let { OutlinedButton(it) { Text(stringResource(R.string.spool_tag_write)) } }
         }
     }
